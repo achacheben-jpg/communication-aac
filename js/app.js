@@ -189,18 +189,25 @@ window.App = (function () {
     if (!corners || !wasTracked) { setStatus('Le tableau doit d’abord être repéré (contour vert) avant de montrer le pied.', true); return; }
     picking = true; pickPrev = Vision.getFoot(); pickView = null;
     video.pause();                                   // image figée
-    $('footbar').classList.remove('hidden');
+    $('footbar').classList.remove('hidden'); $('footcmds').classList.remove('hidden');
     $('btn-foot-ok').disabled = true;
-    setStatus('Image figée : touchez le bout du pied sur l’image.');
+    toast('Image figée : touchez le bout du pied sur l’image.');
     drawOverlay(null);
+  }
+  function toast(msg, err) {
+    const t = $('toast');
+    t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('hidden', !msg);
+    if (msg) setStatus(msg, err);
   }
   function footTap(e) {
     if (!picking || !corners) return;
+    if (e.target.closest && e.target.closest('#footcmds')) return;
     const box = $('cambox').getBoundingClientRect();
     const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
-    if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { setStatus('Touchez le bout du pied, sur le tableau.', true); return; }
-    const res = Vision.learnFootFor(video, q.u, q.v);
+    if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { toast('Touchez le bout du pied, sur le tableau.', true); return; }
     pickView = { tapU: q.u, tapV: q.v };
+    let res = null;
+    try { res = Vision.learnFootFor(video, q.u, q.v); } catch (err) { toast('Erreur : ' + err.message, true); drawOverlay(pickView); return; }
     if (res) {
       Object.assign(pickView, { mask: res.mask, present: res.present, tipU: res.tipU, tipV: res.tipV });
       if (res.present) {
@@ -209,8 +216,8 @@ window.App = (function () {
       }
     }
     $('btn-foot-ok').disabled = !(res && res.ok);
-    if (res && res.ok) setStatus('Vérifiez : la zone orange doit couvrir le pied et le point blanc être sur sa pointe. Sinon, touchez à nouveau.');
-    else setStatus('Le pied n’a pas été bien reconnu à cet endroit : touchez à nouveau, juste sur le bout du pied.', true);
+    if (res && res.ok) toast('Vérifiez : zone orange sur le pied, point blanc sur la pointe. Sinon, touchez à nouveau.');
+    else toast('Pied non reconnu ici : touchez à nouveau, juste sur le bout du pied (sur la chaussette).', true);
     drawOverlay(pickView);
   }
   function endFootPick(keep) {
@@ -218,7 +225,7 @@ window.App = (function () {
     if (keep) { try { localStorage.setItem('aac_foot', JSON.stringify(Vision.getFoot())); } catch (e) { } }
     else Vision.setFoot(pickPrev);
     picking = false; pickView = null;
-    $('footbar').classList.add('hidden');
+    $('footbar').classList.add('hidden'); $('footcmds').classList.add('hidden'); toast('');
     dwell.reset();
     video.play().catch(() => { });
     setStatus(keep ? 'Pied enregistré ✔ — la détection utilise maintenant sa couleur et sa pointe.' : 'Annulé.');

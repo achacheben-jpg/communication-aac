@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
 
@@ -26,6 +26,11 @@
   <div id="cambox">
     <video id="video" autoplay muted playsinline></video>
     <canvas id="overlay"></canvas>
+    <div id="toast" class="hidden"></div>
+    <div id="footcmds" class="hidden">
+      <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
+      <button id="btn-foot-cancel" class="btn">Annuler</button>
+    </div>
     <div id="handles" class="hidden">
       <div class="handle" data-i="0"><span>HG</span></div>
       <div class="handle" data-i="1"><span>HD</span></div>
@@ -40,8 +45,6 @@
   </div>
   <div id="footbar" class="hidden">
     <p>Le pied doit être posé sur le tableau. Touchez <b>le bout du pied</b> sur l'image figée. La zone orange doit ensuite couvrir le pied, et le point blanc être sur sa pointe.</p>
-    <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
-    <button id="btn-foot-cancel" class="btn">Annuler</button>
   </div>
   <div id="status">Démarrage…</div>
 
@@ -119,12 +122,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=7"></script>
-  <script src="js/vision.js?v=7"></script>
-  <script src="js/dwell.js?v=7"></script>
-  <script src="js/learn.js?v=7"></script>
-  <script src="js/ia.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/board.js?v=8"></script>
+  <script src="js/vision.js?v=8"></script>
+  <script src="js/dwell.js?v=8"></script>
+  <script src="js/learn.js?v=8"></script>
+  <script src="js/ia.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>
