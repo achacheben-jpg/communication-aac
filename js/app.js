@@ -39,6 +39,9 @@ window.App = (function () {
   let lastTip = null;          // dernière position visée (u,v), avant décalage appris
   let lostSince = 0, wasTracked = false;
   let fixIndex = -1;           // index de la case en cours de correction (-1 = aucune)
+  let picking = false;         // l'utilisateur montre la pointe du pied sur l'image figée
+  let pickPrev = null, pickView = null;
+  try { Vision.setFoot(JSON.parse(localStorage.getItem('aac_foot') || 'null')); } catch (e) { }
 
 
   // ═════════ Caméra ═════════
@@ -94,6 +97,7 @@ window.App = (function () {
   }
 
   function useVideoFile(file) {
+    if (picking) endFootPick(false);
     stopVideoSource();
     usingFile = true;
     video.src = URL.createObjectURL(file);
@@ -121,6 +125,7 @@ window.App = (function () {
 
   // ═════════ Calibration ═════════
   function startCalibration() {
+    if (picking) endFootPick(false);
     calibrating = true;
     running = false;
     if (!corners) corners = [{ x: 0.15, y: 0.15 }, { x: 0.85, y: 0.15 }, { x: 0.85, y: 0.85 }, { x: 0.15, y: 0.85 }];
@@ -178,6 +183,57 @@ window.App = (function () {
     running = true;
   }
 
+  // ═════════ Montrer la pointe du pied ═════════
+  function startFootPick() {
+    if (calibrating || picking) return;
+    if (!corners || !wasTracked) { setStatus('Le tableau doit d’abord être repéré (contour vert) avant de montrer le pied.', true); return; }
+    picking = true; pickPrev = Vision.getFoot(); pickView = null;
+    video.pause();                                   // image figée
+    $('footbar').classList.remove('hidden');
+    $('btn-foot-ok').disabled = true;
+    setStatus('Image figée : touchez le bout du pied sur l’image.');
+    drawOverlay(null);
+  }
+  function footTap(e) {
+    if (!picking || !corners) return;
+    const box = $('cambox').getBoundingClientRect();
+    const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
+    if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { setStatus('Touchez le bout du pied, sur le tableau.', true); return; }
+    const res = Vision.learnFootFor(video, q.u, q.v);
+    pickView = { tapU: q.u, tapV: q.v };
+    if (res) {
+      Object.assign(pickView, { mask: res.mask, present: res.present, tipU: res.tipU, tipV: res.tipV });
+      if (res.present) {
+        const a = Vision.aimPoint(res.tipU, res.tipV, S.aim), lo = Learn.learnedOffset();
+        pickView.aimU = a.u + lo.u; pickView.aimV = a.v + lo.v;
+      }
+    }
+    $('btn-foot-ok').disabled = !(res && res.ok);
+    if (res && res.ok) setStatus('Vérifiez : la zone orange doit couvrir le pied et le point blanc être sur sa pointe. Sinon, touchez à nouveau.');
+    else setStatus('Le pied n’a pas été bien reconnu à cet endroit : touchez à nouveau, juste sur le bout du pied.', true);
+    drawOverlay(pickView);
+  }
+  function endFootPick(keep) {
+    if (!picking) return;
+    if (keep) { try { localStorage.setItem('aac_foot', JSON.stringify(Vision.getFoot())); } catch (e) { } }
+    else Vision.setFoot(pickPrev);
+    picking = false; pickView = null;
+    $('footbar').classList.add('hidden');
+    dwell.reset();
+    video.play().catch(() => { });
+    setStatus(keep ? 'Pied enregistré ✔ — la détection utilise maintenant sa couleur et sa pointe.' : 'Annulé.');
+  }
+  function forgetFoot() {
+    Vision.setFoot(null);
+    try { localStorage.removeItem('aac_foot'); } catch (e) { }
+    renderFootState();
+  }
+  function renderFootState() {
+    $('s-foot').textContent = Vision.getFoot()
+      ? 'Un pied a été montré : la détection utilise sa couleur.'
+      : 'Aucun pied montré : détection automatique (chaussette sombre).';
+  }
+
   /** Relance la recherche automatique du tableau dans l'image. */
   function findBoard() {
     Vision.reset();
@@ -193,6 +249,7 @@ window.App = (function () {
     requestAnimationFrame(loop);
     if (t - lastT < 60) return;       // ~16 images / seconde
     lastT = t;
+    if (picking) return;
     if (calibrating) { drawOverlay(null); return; }
     if (!running || video.readyState < 2 || video.paused) return;
     const r = Vision.analyze(video, { aim: S.aim });
@@ -427,6 +484,12 @@ window.App = (function () {
     octx.beginPath();
     octx.moveTo(...P(0, 0)); octx.lineTo(...P(1, 0)); octx.lineTo(...P(1, 1)); octx.lineTo(...P(0, 1)); octx.closePath();
     octx.stroke();
+    // Endroit touché par l'utilisateur (croix bleue)
+    if (r && r.tapU != null) {
+      const dpr = window.devicePixelRatio || 1, [x, y] = P(r.tapU, r.tapV), a = 9 * dpr;
+      octx.strokeStyle = '#3498db'; octx.lineWidth = 3;
+      octx.beginPath(); octx.moveTo(x - a, y); octx.lineTo(x + a, y); octx.moveTo(x, y - a); octx.lineTo(x, y + a); octx.stroke();
+    }
     // Pointe
     if (r && r.present && r.aimU != null) {
       const dpr = window.devicePixelRatio || 1;
@@ -469,6 +532,7 @@ window.App = (function () {
     $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-non').checked = S.nonErases;
     $('s-key').value = IA.getKey();
     renderLearnStats();
+    renderFootState();
     listCameras();
     $('settings').classList.remove('hidden');
   }
@@ -513,6 +577,7 @@ window.App = (function () {
     $('s-learn-reset-cells').onclick = () => { if (confirm('Oublier les corrections de cases (décalage appris) ?')) { Learn.resetCellFixes(); renderLearnStats(); } };
     $('s-learn-reset').onclick = () => { if (confirm('Tout oublier (phrases et cases) ?')) { Learn.resetAll(); renderLearnStats(); } };
     $('s-reset').onclick = () => { closeSettings(); findBoard(); };
+    $('s-foot-reset').onclick = forgetFoot;
   }
 
   // ═════════ Démarrage ═════════
@@ -524,6 +589,10 @@ window.App = (function () {
     $('btn-ref').onclick = () => { unlockAudio(); findBoard(); };
     $('btn-ok').onclick = validateCalibration;
     $('btn-cancel').onclick = cancelCalibration;
+    $('btn-foot').onclick = () => { unlockAudio(); startFootPick(); };
+    $('btn-foot-ok').onclick = () => endFootPick(true);
+    $('btn-foot-cancel').onclick = () => endFootPick(false);
+    $('cambox').addEventListener('pointerdown', footTap);
     $('btn-settings').onclick = openSettings;
     $('btn-close').onclick = closeSettings;
     $('btn-ia').onclick = () => { unlockAudio(); runIA(); };

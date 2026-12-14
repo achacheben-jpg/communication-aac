@@ -68,6 +68,13 @@
     return [p1.x - p0.x + g * p1.x, p3.x - p0.x + h * p3.x, p0.x,
             p1.y - p0.y + g * p1.y, p3.y - p0.y + h * p3.y, p0.y, g, h];
   }
+  /** Inverse : point de l'image → coordonnées (u,v) du tableau. */
+  function quadToSquare(p) {
+    const m = quadCoefs(p), a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7];
+    const A = e - f * h, B = c * h - b, C = b * f - c * e, D = f * g - d, E = a - c * g, F = c * d - a * f;
+    const G = d * h - e * g, Hh = b * g - a * h, I = a * e - b * d;
+    return (x, y) => { const w = G * x + Hh * y + I; return { u: (A * x + B * y + C) / w, v: (D * x + E * y + F) / w }; };
+  }
   function squareToQuad(p) {
     const m = quadCoefs(p);
     return (u, v) => {
@@ -196,7 +203,7 @@
 
   // ── Masque du pied sur le tableau redressé ──
   const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
-  const L = new Float32Array(N), Y = new Float32Array(N);
+  const L = new Float32Array(N), Y = new Float32Array(N), RG = new Float32Array(N);
   const m1 = new Uint8Array(N), m2 = new Uint8Array(N), m3 = new Uint8Array(N);
   const tmp = new Float32Array(N);
 
@@ -238,6 +245,28 @@
   const bgY = new Float32Array(N), bgL = new Float32Array(N);
   let bgInit = false;
 
+  // Couleur du pied montrée par l'utilisateur (null = détection automatique « pied sombre »).
+  // { l, y, g } : luminosité et teintes du pied, mesurées par rapport au blanc du tableau
+  // (donc peu sensibles à l'éclairage) ; { du, dv } : écart entre le sommet trouvé et
+  // l'endroit exact touché par l'utilisateur.
+  let foot = null;
+  const CW = 2;                    // poids de la teinte par rapport à la luminosité
+  const FOOT_RATIO = 0.45;         // « pied » si nettement plus proche de la couleur du pied que de celle de la case
+  let ref = null;                  // repères de couleur de la dernière image
+  /** Écart (au carré) entre un point et la couleur normale de sa case. */
+  function bgDist(k, l, y, g) {
+    const cls = CLS[k], r = ref;
+    if (cls === 1) return (l - r.ly) * (l - r.ly) + CW * CW * ((y - r.yy) * (y - r.yy) + (g - r.gy) * (g - r.gy));
+    if (cls === -1) {
+      const d1 = (l - r.lb) * (l - r.lb) + CW * CW * ((y - r.yb) * (y - r.yb) + (g - r.gb) * (g - r.gb));
+      const pl = bgL[k] / r.Lw, py = bgY[k] - r.yw;
+      const d2 = (l - pl) * (l - pl) + CW * CW * ((y - py) * (y - py) + (g - r.gb) * (g - r.gb));
+      return d1 < d2 ? d1 : d2;
+    }
+    return (l - 1) * (l - 1) + CW * CW * (y * y + g * g);
+  }
+
+  let wantRef = false;
   function footMask(frame, c) {
     const m = quadCoefs(c), d = frame.data, fw = frame.w, fh = frame.h;
     for (let k = 0; k < N; k++) {
@@ -249,15 +278,29 @@
     boxBlur(R); boxBlur(G); boxBlur(B);
     for (let k = 0; k < N; k++) {
       const mx = Math.max(R[k], G[k], B[k]);
-      L[k] = mx; Y[k] = ((R[k] + G[k]) / 2 - B[k]) / (mx + 1);
+      L[k] = mx; Y[k] = ((R[k] + G[k]) / 2 - B[k]) / (mx + 1); RG[k] = (R[k] - G[k]) / (mx + 1);
     }
     const yy = median(pick(Y, idx.y)), yb = median(pick(Y, idx.b)), yw = median(pick(Y, idx.w));
     const Ly = median(pick(L, idx.y)), Lb = median(pick(L, idx.b)), Lw = median(pick(L, idx.w));
     const ty = (yy + yw) / 2, tb = (yb + yw) / 2;
+    if (foot || wantRef) {
+      const gy = median(pick(RG, idx.y)), gb = median(pick(RG, idx.b)), gw = median(pick(RG, idx.w));
+      const lw = Lw + 1;
+      ref = { Lw: lw, yw, gw, ly: Ly / lw, yy: yy - yw, gy: gy - gw, lb: Lb / lw, yb: yb - yw, gb: gb - gw };
+    }
     for (let k = 0; k < N; k++) {
       const cls = CLS[k];
       let f = 0;
-      if (cls === 1) f = (L[k] < 0.40 * Ly || (Y[k] < ty && L[k] < 0.75 * Ly)) ? 1 : 0;   // très sombre, ou sombre et plus jaune
+      if (foot) {
+        // Couleur du pied apprise : le pied = ce qui ressemble plus au pied qu'à la case
+        if (cls === -1 && !bgInit) { bgY[k] = Y[k]; bgL[k] = L[k]; }
+        if (cls === 1 || cls === -1 || cls === 0 || cls === 2) {
+          const l = L[k] / ref.Lw, y = Y[k] - ref.yw, g = RG[k] - ref.gw;
+          const dF = (l - foot.l) * (l - foot.l) + CW * CW * ((y - foot.y) * (y - foot.y) + (g - foot.g) * (g - foot.g));
+          f = dF < FOOT_RATIO * bgDist(k, l, y, g) ? 1 : 0;
+        }
+      }
+      else if (cls === 1) f = (L[k] < 0.40 * Ly || (Y[k] < ty && L[k] < 0.75 * Ly)) ? 1 : 0;   // très sombre, ou sombre et plus jaune
       else if (cls === -1) {
         // Case bleue : comparée à son propre aspect habituel (mémorisé), car certaines
         // cases du bord restent dans l'ombre. Le pied = plus sombre ET nettement moins bleu.
@@ -405,6 +448,7 @@
     const mask = footMask(frame, corners);
     const tip = findTip(mask);
     const out = { tracked: true, score: r.s, corners: norm, mask, present: !!tip };
+    if (tip && foot) { tip.u += foot.du || 0; tip.v += foot.dv || 0; }
     if (tip) {
       out.tipU = tip.u; out.tipV = tip.v;                 // pointe réelle
       const q = aimPoint(tip.u, tip.v, opt.aim);
@@ -419,6 +463,48 @@
     corners = c ? c.map(p => ({ x: p.x * w, y: p.y * h })) : null;
     lostCount = 0;
   }
+  /**
+   * L'utilisateur a touché le bout du pied en (u,v) sur cette image :
+   * on apprend la couleur du pied à cet endroit, puis l'écart entre le sommet
+   * trouvé et le point touché. Renvoie { ok, mask, tipU, tipV } ou null.
+   */
+  function learnFoot(frame, u, v) {
+    if (!corners) return null;
+    const keep = foot;
+    foot = null; wantRef = true;
+    footMask(frame, corners);            // remplit les couleurs et les repères
+    wantRef = false;
+    const ci = Math.round((u + ML) / SU * W - 0.5), cj = Math.round((v + MT) / SV * H - 0.5) + 3;  // un peu sous le point touché : dans le pied
+    const pts = [];
+    for (let dj = -5; dj <= 5; dj++) for (let di = -5; di <= 5; di++) {
+      if (di * di + dj * dj > 25) continue;
+      const i = ci + di, j = cj + dj;
+      if (i < 0 || j < 0 || i >= W || j >= H) continue;
+      const k = j * W + i, l = L[k] / ref.Lw, y = Y[k] - ref.yw, g = RG[k] - ref.gw;
+      pts.push({ l, y, g, d: bgDist(k, l, y, g) });
+    }
+    if (pts.length < 20) { foot = keep; return null; }
+    // On garde la moitié des points qui ressemble le moins au tableau : c'est le pied
+    pts.sort((a, b) => b.d - a.d);
+    const top = pts.slice(0, pts.length >> 1);
+    const med = key => { const a = top.map(p => p[key]).sort((x, y) => x - y); return a[a.length >> 1]; };
+    foot = { l: med('l'), y: med('y'), g: med('g'), du: 0, dv: 0 };
+    const mask = footMask(frame, corners);
+    const tip = findTip(mask);
+    const out = { ok: false, mask, present: !!tip };
+    if (tip) {
+      const du = u - tip.u, dv = v - tip.v;
+      if (Math.abs(du) < 0.15 && Math.abs(dv) < 0.15) {
+        const cl = x => Math.max(-0.08, Math.min(0.08, x));
+        foot.du = cl(du); foot.dv = cl(dv); out.ok = true;
+      }
+      out.tipU = tip.u + foot.du; out.tipV = tip.v + foot.dv;
+    }
+    return out;
+  }
+  function setFoot(f) { foot = (f && isFinite(f.l) && isFinite(f.y) && isFinite(f.g)) ? { l: +f.l, y: +f.y, g: +f.g, du: +f.du || 0, dv: +f.dv || 0 } : null; }
+  function getFoot() { return foot ? Object.assign({}, foot) : null; }
+
   function reset() { corners = null; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
 
   // ── Partie navigateur : lecture de l'image vidéo ──
@@ -438,11 +524,13 @@
   }
   function analyze(video, opt) { return process(grab(video), opt); }
   function setCornersFor(video, c) { const f = grab(video); setCorners(c, f.w, f.h); }
+  function learnFootFor(video, u, v) { return learnFoot(grab(video), u, v); }
 
   const api = {
     W, H, ML, MR, MT, MB, UU, VV,
-    squareToQuad, score, refine, autoFind, footMask, findTip,
+    squareToQuad, quadToSquare, score, refine, autoFind, footMask, findTip,
     process, analyze, aimPoint, setCorners, setCornersFor, reset,
+    learnFoot, learnFootFor, setFoot, getFoot,
     getScore: () => lastScore
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
