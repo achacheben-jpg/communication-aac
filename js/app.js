@@ -7,21 +7,16 @@ window.App = (function () {
 
   // ── Réglages (sauvegardés sur le téléphone) ──
   const DEFAULTS = {
-    dwell: 1.2,          // secondes de maintien pour valider une case
-    threshold: 40,       // sensibilité (différence de couleur)
-    entry: 'bottom',     // côté par lequel le pied arrive sur le tableau
-    offset: 0,           // décalage de la pointe
-    adapt: true,         // référence qui suit la lumière
-    darkSock: true,      // le pied porte une chaussette sombre
-    darkLevel: 80,       // niveau de luminosité max de la chaussette
+    dwell: 0.5,          // secondes de maintien pour valider une case
+    aim: 0.06,           // la case visée est au-dessus de la pointe (fraction de la hauteur du tableau)
     showMask: true,      // afficher la zone détectée
     announce: true,      // dire chaque case à voix haute
     autoIA: true,        // reconstitution automatique
     nonErases: true      // "non" efface la dernière case
   };
   let S = Object.assign({}, DEFAULTS);
-  try { Object.assign(S, JSON.parse(localStorage.getItem('aac_settings') || '{}')); } catch (e) { }
-  function saveSettings() { try { localStorage.setItem('aac_settings', JSON.stringify(S)); } catch (e) { } }
+  try { Object.assign(S, JSON.parse(localStorage.getItem('aac_settings2') || '{}')); } catch (e) { }
+  function saveSettings() { try { localStorage.setItem('aac_settings2', JSON.stringify(S)); } catch (e) { } }
 
   // ── État ──
   const video = $('video');
@@ -39,12 +34,12 @@ window.App = (function () {
   let running = false;
 
   // Sélection par maintien
-  const hist = [];             // dernières cases candidates
-  let hoverCell = null, hoverSince = 0, armed = true, absentSince = 0;
-  let lastTip = null;          // dernière position de la pointe (u,v)
+  const dwell = Dwell.create({ dwell: S.dwell });
+  let hoverCell = null;
+  let lastTip = null;          // dernière position visée (u,v), avant décalage appris
+  let lostSince = 0, wasTracked = false;
   let fixIndex = -1;           // index de la case en cours de correction (-1 = aucune)
 
-  try { corners = JSON.parse(localStorage.getItem('aac_corners') || 'null'); } catch (e) { }
 
   // ═════════ Caméra ═════════
   async function startCamera(deviceId) {
@@ -133,7 +128,7 @@ window.App = (function () {
     $('handles').classList.remove('hidden');
     placeHandles();
     unlockAudio();
-    setStatus('Placez les 4 points sur les coins du tableau (le pied hors du tableau)');
+    setStatus('Placez les 4 points sur les coins du cadre coloré du tableau');
   }
 
   function placeHandles() {
@@ -166,31 +161,30 @@ window.App = (function () {
   }
 
   function validateCalibration() {
-    Vision.setCorners(corners);
+    Vision.setCornersFor(video, corners);
     mapFn = Vision.squareToQuad(corners);
-    try { localStorage.setItem('aac_corners', JSON.stringify(corners)); } catch (e) { }
     calibrating = false;
     $('calibbar').classList.add('hidden');
     $('handles').classList.add('hidden');
-    captureReference();
+    dwell.reset();
     running = true;
+    setStatus('Coins enregistrés : le tableau est maintenant suivi automatiquement.');
   }
 
   function cancelCalibration() {
     calibrating = false;
     $('calibbar').classList.add('hidden');
     $('handles').classList.add('hidden');
-    try { corners = JSON.parse(localStorage.getItem('aac_corners') || 'null'); } catch (e) { }
-    if (corners) { Vision.setCorners(corners); mapFn = Vision.squareToQuad(corners); }
-    running = !!mapFn;
+    running = true;
   }
 
-  function captureReference() {
-    if (!mapFn) { setStatus('Calibrez d’abord le tableau', true); return; }
-    if (video.readyState < 2) { setStatus('Vidéo pas encore prête', true); return; }
-    Vision.captureReference(video);
-    setStatus('Référence prise : le tableau vide est mémorisé');
-    resetHover();
+  /** Relance la recherche automatique du tableau dans l'image. */
+  function findBoard() {
+    Vision.reset();
+    corners = null; mapFn = null; wasTracked = false; lostSince = 0;
+    dwell.reset();
+    running = true;
+    setStatus('Je cherche le tableau… montrez-le en entier à la caméra.');
   }
 
   // ═════════ Boucle d’analyse ═════════
@@ -200,49 +194,40 @@ window.App = (function () {
     if (t - lastT < 60) return;       // ~16 images / seconde
     lastT = t;
     if (calibrating) { drawOverlay(null); return; }
-    if (!running || !mapFn || !Vision.hasReference() || video.readyState < 2 || video.paused) return;
-    const r = Vision.analyze(video, { threshold: S.threshold, entry: S.entry, offset: S.offset, adapt: S.adapt, darkSock: S.darkSock, darkLevel: S.darkLevel });
-    let cell = null;
-    if (r.present) {
+    if (!running || video.readyState < 2 || video.paused) return;
+    const r = Vision.analyze(video, { aim: S.aim });
+    if (r.corners) { corners = r.corners; mapFn = Vision.squareToQuad(corners); }
+    // Message quand le tableau est perdu / retrouvé
+    if (r.tracked) {
+      if (!wasTracked) setStatus('Tableau repéré ✔ — il est suivi automatiquement.');
+      wasTracked = true; lostSince = 0;
+    } else {
+      if (!lostSince) lostSince = t;
+      if (t - lostSince > 1500 && (wasTracked || t - lostSince < 1700)) {
+        setStatus('Je cherche le tableau… montrez-le en entier à la caméra (ou « Calibrer » pour placer les coins à la main).', true);
+        wasTracked = false;
+      }
+    }
+    let u = 0, v = 0;
+    const present = !!(r.tracked && r.present);
+    if (present) {
       // Décalage appris automatiquement grâce aux corrections
       const lo = Learn.learnedOffset();
-      r.u = Math.min(1, Math.max(0, r.u + lo.u));
-      r.v = Math.min(1, Math.max(0, r.v + lo.v));
-      lastTip = { u: r.u, v: r.v };
-      cell = Board.cellAt(r.u, r.v);
+      u = r.u + lo.u; v = r.v + lo.v;
+      r.aimU = u; r.aimV = v;
     }
-    updateDwell(cell, r.present, t);
+    const d = dwell.update(present, u, v, t);
+    hoverCell = d.cell;
+    if (d.selected) {
+      const lo = Learn.learnedOffset();
+      lastTip = { u: d.u - lo.u, v: d.v - lo.v };
+      select(d.selected);
+    }
+    showHover(hoverCell, d.progress, r.tracked);
     drawOverlay(r);
   }
 
-  function resetHover() { hist.length = 0; hoverCell = null; hoverSince = 0; armed = true; }
-
-  function updateDwell(cell, present, t) {
-    // Lissage : case majoritaire sur les 6 dernières images
-    hist.push(cell ? cell.id : -1);
-    if (hist.length > 6) hist.shift();
-    const counts = {};
-    let bestId = -1, bestN = 0;
-    for (const id of hist) { counts[id] = (counts[id] || 0) + 1; if (counts[id] > bestN) { bestN = counts[id]; bestId = id; } }
-    const stable = bestId >= 0 ? Board.cells[bestId] : null;
-
-    if (!present) {
-      if (!absentSince) absentSince = t;
-      if (t - absentSince > 400) { armed = true; hoverCell = null; hoverSince = 0; }
-    } else absentSince = 0;
-
-    if (stable !== hoverCell) {
-      hoverCell = stable;
-      hoverSince = t;
-      armed = true;
-    }
-    let progress = 0;
-    if (hoverCell && armed) {
-      progress = Math.min(1, (t - hoverSince) / (S.dwell * 1000));
-      if (progress >= 1) { select(hoverCell); armed = false; }
-    }
-    showHover(hoverCell, armed ? progress : 1);
-  }
+  function resetHover() { dwell.reset(); hoverCell = null; }
 
   // ═════════ Sélection, phrase, voix ═════════
   function select(cell, manual) {
@@ -400,10 +385,10 @@ window.App = (function () {
     el.classList.toggle('err', !!isError);
   }
 
-  function showHover(cell, progress) {
+  function showHover(cell, progress, tracked) {
     const el = $('hover');
     const bar = $('hoverbar');
-    if (!cell) { el.textContent = 'Pied hors du tableau'; bar.style.width = '0%'; }
+    if (!cell) { el.textContent = tracked ? 'Pied hors du tableau' : 'Tableau non repéré'; bar.style.width = '0%'; }
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
@@ -422,8 +407,9 @@ window.App = (function () {
       octx.fillStyle = 'rgba(255,80,0,0.45)';
       const W = Vision.W, H = Vision.H;
       for (let j = 0; j < H; j += 2) for (let i = 0; i < W; i += 2) {
-        if (!r.mask[j * W + i]) continue;
-        const [x, y] = P((i + 1) / W, (j + 1) / H);
+        const k = j * W + i;
+        if (!r.mask[k]) continue;
+        const [x, y] = P(Vision.UU[k], Vision.VV[k]);
         octx.fillRect(x - 2, y - 2, 4, 4);
       }
     }
@@ -442,10 +428,15 @@ window.App = (function () {
     octx.moveTo(...P(0, 0)); octx.lineTo(...P(1, 0)); octx.lineTo(...P(1, 1)); octx.lineTo(...P(0, 1)); octx.closePath();
     octx.stroke();
     // Pointe
-    if (r && r.present) {
-      const [x, y] = P(r.u, r.v);
-      octx.fillStyle = '#e74c3c'; octx.strokeStyle = '#fff'; octx.lineWidth = 2;
-      octx.beginPath(); octx.arc(x, y, 8 * (window.devicePixelRatio || 1), 0, Math.PI * 2); octx.fill(); octx.stroke();
+    if (r && r.present && r.aimU != null) {
+      const dpr = window.devicePixelRatio || 1;
+      const [x0, y0] = P(r.tipU, r.tipV);          // pointe du pied (petit point blanc)
+      const [x, y] = P(r.aimU, r.aimV);            // point visé (rouge)
+      octx.strokeStyle = '#fff'; octx.lineWidth = 2;
+      octx.beginPath(); octx.moveTo(x0, y0); octx.lineTo(x, y); octx.stroke();
+      octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x0, y0, 4 * dpr, 0, Math.PI * 2); octx.fill();
+      octx.fillStyle = '#e74c3c';
+      octx.beginPath(); octx.arc(x, y, 7 * dpr, 0, Math.PI * 2); octx.fill(); octx.stroke();
     }
   }
 
@@ -457,8 +448,9 @@ window.App = (function () {
       d.className = 'mc ' + c.kind;
       d.dataset.id = c.id;
       d.textContent = c.label;
-      d.style.left = (c.x0 * 100) + '%'; d.style.top = (c.y0 * 100) + '%';
-      d.style.width = ((c.x1 - c.x0) * 100) + '%'; d.style.height = ((c.y1 - c.y0) * 100) + '%';
+      const u0 = Board.uMin, su = 1 - u0;           // la colonne des chiffres est à gauche du cadre
+      d.style.left = ((c.x0 - u0) / su * 100) + '%'; d.style.top = (c.y0 * 100) + '%';
+      d.style.width = ((c.x1 - c.x0) / su * 100) + '%'; d.style.height = ((c.y1 - c.y0) * 100) + '%';
       d.addEventListener('click', () => addManual(c));
       mini.appendChild(d);
     });
@@ -472,11 +464,8 @@ window.App = (function () {
   // ═════════ Réglages ═════════
   function openSettings() {
     $('s-dwell').value = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s';
-    $('s-thr').value = S.threshold; $('s-thr-v').textContent = S.threshold;
-    $('s-off').value = S.offset; $('s-off-v').textContent = S.offset;
-    $('s-entry').value = S.entry;
-    $('s-adapt').checked = S.adapt; $('s-mask').checked = S.showMask;
-    $('s-dark').checked = S.darkSock; $('s-darklvl').value = S.darkLevel; $('s-darklvl-v').textContent = S.darkLevel;
+    $('s-aim').value = S.aim; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %';
+    $('s-mask').checked = S.showMask;
     $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-non').checked = S.nonErases;
     $('s-key').value = IA.getKey();
     renderLearnStats();
@@ -493,13 +482,8 @@ window.App = (function () {
   }
   function closeSettings() { $('settings').classList.add('hidden'); }
   function bindSettings() {
-    $('s-dwell').oninput = e => { S.dwell = +e.target.value; $('s-dwell-v').textContent = S.dwell + ' s'; saveSettings(); };
-    $('s-thr').oninput = e => { S.threshold = +e.target.value; $('s-thr-v').textContent = S.threshold; saveSettings(); };
-    $('s-off').oninput = e => { S.offset = +e.target.value; $('s-off-v').textContent = S.offset; saveSettings(); };
-    $('s-entry').onchange = e => { S.entry = e.target.value; saveSettings(); };
-    $('s-adapt').onchange = e => { S.adapt = e.target.checked; saveSettings(); };
-    $('s-dark').onchange = e => { S.darkSock = e.target.checked; saveSettings(); };
-    $('s-darklvl').oninput = e => { S.darkLevel = +e.target.value; $('s-darklvl-v').textContent = S.darkLevel; saveSettings(); };
+    $('s-dwell').oninput = e => { S.dwell = +e.target.value; dwell.cfg.dwell = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s'; saveSettings(); };
+    $('s-aim').oninput = e => { S.aim = +e.target.value; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %'; saveSettings(); };
     $('s-mask').onchange = e => { S.showMask = e.target.checked; saveSettings(); };
     $('s-announce').onchange = e => { S.announce = e.target.checked; saveSettings(); };
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
@@ -528,11 +512,7 @@ window.App = (function () {
     };
     $('s-learn-reset-cells').onclick = () => { if (confirm('Oublier les corrections de cases (décalage appris) ?')) { Learn.resetCellFixes(); renderLearnStats(); } };
     $('s-learn-reset').onclick = () => { if (confirm('Tout oublier (phrases et cases) ?')) { Learn.resetAll(); renderLearnStats(); } };
-    $('s-reset').onclick = () => {
-      if (!confirm('Effacer la calibration du tableau ?')) return;
-      try { localStorage.removeItem('aac_corners'); } catch (e) { }
-      corners = null; mapFn = null; running = false; closeSettings(); startCalibration();
-    };
+    $('s-reset').onclick = () => { closeSettings(); findBoard(); };
   }
 
   // ═════════ Démarrage ═════════
@@ -541,7 +521,7 @@ window.App = (function () {
     initHandles();
     bindSettings();
     $('btn-calib').onclick = startCalibration;
-    $('btn-ref').onclick = () => { unlockAudio(); captureReference(); };
+    $('btn-ref').onclick = () => { unlockAudio(); findBoard(); };
     $('btn-ok').onclick = validateCalibration;
     $('btn-cancel').onclick = cancelCalibration;
     $('btn-settings').onclick = openSettings;
@@ -554,14 +534,9 @@ window.App = (function () {
     $('btn-mini').onclick = () => $('miniwrap').classList.toggle('collapsed');
     renderSeq();
 
-    if (corners) { Vision.setCorners(corners); mapFn = Vision.squareToQuad(corners); }
     await startCamera();
-    if (mapFn) {
-      setStatus('Tableau calibré. Appuyez sur « Référence » quand le pied est hors du tableau.');
-      running = true;
-    } else {
-      setStatus('Appuyez sur « Calibrer » pour indiquer les coins du tableau.');
-    }
+    running = true;
+    setStatus('Je cherche le tableau… montrez-le en entier à la caméra.');
     try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
     requestAnimationFrame(loop);
   }

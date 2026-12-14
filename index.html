@@ -10,14 +10,14 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 
   <header>
     <span class="title">Lecture du tableau</span>
     <button id="btn-calib" class="btn small">📐 Calibrer</button>
-    <button id="btn-ref" class="btn small">📷 Référence</button>
+    <button id="btn-ref" class="btn small">🔎 Trouver</button>
     <button id="btn-settings" class="btn small icon" aria-label="Réglages">⚙</button>
   </header>
 
@@ -33,7 +33,7 @@
     </div>
   </div>
   <div id="calibbar" class="hidden">
-    <p>Glissez chaque point sur le coin du tableau : <b>HG</b> = haut-gauche (près du 0), <b>HD</b> = haut-droit, <b>BD</b> = bas-droit, <b>BG</b> = bas-gauche. Le pied doit être <b>hors</b> du tableau.</p>
+    <p>Seulement si le tableau n'est pas trouvé tout seul : glissez chaque point sur un coin du <b>cadre coloré</b> (sans la colonne des chiffres). <b>HG</b> = coin de la case « non », <b>HD</b> = coin de « oui », <b>BD</b> = coin de « combien », <b>BG</b> = coin de « pourquoi ».</p>
     <button id="btn-ok" class="btn primary">✔ Valider</button>
     <button id="btn-cancel" class="btn">Annuler</button>
   </div>
@@ -79,22 +79,9 @@
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
-        <input id="s-dwell" type="range" min="0.5" max="3" step="0.1"></label>
-      <label>Sensibilité (plus bas = plus sensible) : <span id="s-thr-v"></span>
-        <input id="s-thr" type="range" min="10" max="120" step="2"></label>
-      <label>Décalage de la pointe : <span id="s-off-v"></span>
-        <input id="s-off" type="range" min="-0.1" max="0.1" step="0.005"></label>
-      <label>Le pied arrive par le côté :
-        <select id="s-entry">
-          <option value="bottom">bas du tableau (ligne 9)</option>
-          <option value="top">haut du tableau (ligne 0)</option>
-          <option value="left">gauche</option>
-          <option value="right">droite</option>
-        </select></label>
-      <label class="chk"><input id="s-dark" type="checkbox"> Le pied porte une chaussette sombre</label>
-      <label>Niveau « sombre » (plus haut = accepte des chaussettes plus claires) : <span id="s-darklvl-v"></span>
-        <input id="s-darklvl" type="range" min="30" max="160" step="5"></label>
-      <label class="chk"><input id="s-adapt" type="checkbox"> Suivre les changements de lumière</label>
+        <input id="s-dwell" type="range" min="0.3" max="3" step="0.1"></label>
+      <label>Viser au-dessus de la pointe du pied (0 = la case sous la pointe) : <span id="s-aim-v"></span>
+        <input id="s-aim" type="range" min="0" max="0.15" step="0.01"></label>
       <label class="chk"><input id="s-mask" type="checkbox"> Afficher la zone détectée (orange)</label>
       <label class="chk"><input id="s-non" type="checkbox"> « non » efface la dernière case</label>
 
@@ -120,15 +107,16 @@
       <label>Tester avec une vidéo du téléphone
         <input id="s-file" type="file" accept="video/*"></label>
       <button id="s-camera" class="btn">📷 Revenir à la caméra</button>
-      <button id="s-reset" class="btn danger">Effacer la calibration</button>
+      <button id="s-reset" class="btn">🔎 Rechercher à nouveau le tableau</button>
     </div>
   </div>
 
-  <script src="js/board.js?v=5"></script>
-  <script src="js/vision.js?v=5"></script>
-  <script src="js/learn.js?v=5"></script>
-  <script src="js/ia.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/board.js?v=6"></script>
+  <script src="js/vision.js?v=6"></script>
+  <script src="js/dwell.js?v=6"></script>
+  <script src="js/learn.js?v=6"></script>
+  <script src="js/ia.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>

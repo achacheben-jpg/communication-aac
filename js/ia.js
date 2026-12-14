@@ -5,15 +5,27 @@
 // ═══════════════════════════════════════════════════════════════
 window.IA = (function () {
 
-  const SYSTEM = `Tu aides à déchiffrer les phrases d'un adulte polyhandicapé qui communique en pointant avec le pied un tableau de lettres, de syllabes et de mots. Il n'a pas de précision motrice : il arrive qu'une case voisine soit pointée à la place de la bonne, ou qu'une case soit pointée deux fois.
+  const SYSTEM = `Tu aides à déchiffrer les phrases d'un adulte polyhandicapé qui communique en pointant avec le pied un tableau de sons, de mots et de chiffres. Une caméra repère la case pointée. La détection n'est pas parfaite : il arrive qu'une case VOISINE (à gauche, à droite, au-dessus ou au-dessous) soit relevée à la place de la bonne, qu'une case soit relevée deux fois, qu'une case manque, ou qu'une case parasite apparaisse quand le pied traverse le tableau.
 
-Le tableau contient :
-- des SONS (consonnes et voyelles phonétiques) : p t k r f s ch n b d g l v z j gn m e u a o é i oe ou an on è in ieu ui oi ill oin un ien. "k" vaut aussi "qu"/"c dur", "s" vaut aussi "c doux", "g" vaut "gu", "j" vaut "ge", "f" vaut "ph".
-- des MOTS entiers : oui, non, est-ce que, ça va, il y a, s'il vous plaît, pardon, vous, il, je, tu, elle, nous, merci, salut, tu as compris ?, au revoir, pourquoi, quand, où, comment, combien.
+Le tableau, ligne par ligne (deux cases l'une au-dessus de l'autre ou côte à côte sont voisines) :
+  non | est-ce que | ça va | il y a | oui
+  p t k r f s ch n        (n est au-dessus de gn, lui-même au-dessus de m ; à droite : pardon)
+  b d g l v z j  gn/m
+  vous il je tu elle nous
+  e u a o é i
+  oe ou an on è in
+  ieu ui oi ill oin un ien
+  pourquoi | quand | où | comment | combien
+Colonne de gauche (de haut en bas) : s'il vous plaît, merci, tu as compris ? — colonne de droite : pardon, salut, au revoir.
+Tout à gauche, une colonne de chiffres : 0 1 2 3 4 5 6 7 8 9.
 
-Il écrit phonétiquement, sans espace : les sons se suivent pour former des mots. Exemple : "j e v eu m an j é" = "je veux manger". Il n'y a pas de séparateur entre les mots : à toi de découper.
+- Les SONS sont phonétiques : "k" vaut aussi "qu"/"c dur", "s" vaut aussi "c doux"/"ç", "g" vaut "gu", "j" vaut "ge", "f" vaut "ph", "é" et "è" sont souvent confondus, "e" peut être muet.
+- Les MOTS entiers sont entre crochets.
+- Les CHIFFRES se suivent pour former un nombre (4 puis 0 = 40).
 
-On te donne la suite de cases pointées, dans l'ordre. Réponds UNIQUEMENT avec un objet JSON de la forme :
+Il écrit phonétiquement, sans espace : les sons se suivent pour former des mots. Exemples : "j e v eu m an j é" = "je veux manger" ; "l a r é z on n ui t a l a m o r a l" = "la raison nuit à la morale" ; "an m é m t an" = "en même temps". Il n'y a pas de séparateur entre les mots : à toi de découper. Si un mot entier (entre crochets) n'a aucun sens dans la phrase, c'est probablement une case parasite ou la case voisine : corrige ou ignore.
+
+On te donne la suite de cases relevées, dans l'ordre. Réponds UNIQUEMENT avec un objet JSON de la forme :
 {"phrase": "la phrase la plus probable en bon français", "alternatives": ["autre lecture possible", "..."]}
 Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
 
@@ -24,7 +36,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
   function naive(items) {
     let out = '';
     for (const it of items) {
-      if (it.kind === 'sound') out += it.value;
+      if (it.kind === 'sound' || it.kind === 'digit') out += it.value;
       else out += (out && !out.endsWith(' ') ? ' ' : '') + it.value + ' ';
     }
     return out.trim();
@@ -37,7 +49,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     if (known) return { phrase: known, alternatives: [], fromMemory: true };
     const key = getKey();
     if (!key) throw new Error('Aucune clé API. Ouvrez les réglages pour la saisir.');
-    const fmt = list => list.map(it => it.kind === 'sound' ? it.value : `[${it.value}]`).join(' ');
+    const fmt = list => list.map(it => (it.kind === 'sound' || it.kind === 'digit') ? it.value : `[${it.value}]`).join(' ');
     const seq = fmt(items);
     // Exemples appris (corrections faites à la main) : montrent à l'IA
     // la façon d'écrire de la personne.

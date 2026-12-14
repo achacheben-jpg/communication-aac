@@ -1,172 +1,450 @@
 // ═══════════════════════════════════════════════════════════════
-// VISION — détection de la pointe du pied sur le tableau.
+// VISION — suit le tableau et repère la pointe du pied.
 //
-// Principe : après calibration (4 coins du tableau), on "redresse" le
-// tableau dans une petite image (W×H). On mémorise une image de
-// référence du tableau vide. À chaque image de la caméra, on compare
-// avec la référence : ce qui a changé, c'est le pied (ou sa jambe).
-// La pointe = l'extrémité de cette zone la plus éloignée du côté par
-// lequel le pied entre sur le tableau.
+// Mis au point sur de vraies vidéos (téléphone tenu à la main, lumière
+// chaude, chaussette sombre) :
+//  1. SUIVI DU TABLEAU : le tableau a un dessin connu (cases jaunes =
+//     sons, cases bleues = mots). À chaque image on ajuste les 4 coins
+//     pour que ce dessin colle au mieux à l'image. Le tableau est donc
+//     suivi même si le téléphone ou le tableau bougent. Pas besoin
+//     d'image de référence « tableau vide ».
+//  2. PIED : sur le tableau redressé, le pied est ce qui est sombre et
+//     n'a ni la couleur jaune ni la couleur bleue attendue à cet endroit
+//     (une ombre garde la couleur de la case, pas la chaussette).
+//  3. POINTE : le point le plus haut de la tache du pied. La personne
+//     laisse visible la case qu'elle désigne : la case visée est donc
+//     juste AU-DESSUS de la pointe (réglage « viser au-dessus »).
 // ═══════════════════════════════════════════════════════════════
-window.Vision = (function () {
+(function (root) {
 
-  const W = 128, H = 96;          // résolution du tableau redressé
-  const FW = 640, FH = 360;       // résolution d'analyse de la caméra
+  const Board = root.Board || (typeof require !== 'undefined' ? require('./board.js') : null);
 
-  const frame = document.createElement('canvas');
-  frame.width = FW; frame.height = FH;
-  const fctx = frame.getContext('2d', { willReadFrequently: true });
+  const W = 128, H = 96;                       // tableau redressé
+  const ML = 0.14, MR = 0.08, MT = 0.08, MB = 0.08; // marges autour du cadre (la gauche contient les chiffres)
+  const SU = 1 + ML + MR, SV = 1 + MT + MB;
+  const N = W * H;
 
-  let corners = null;             // 4 coins en coordonnées normalisées vidéo (0..1)
-  let lut = null;                 // index pixel source pour chaque point du tableau
-  let ref = null;                 // Float32Array RGB de référence (W*H*3)
-  const cur = new Float32Array(W * H * 3);
-  const mask = new Uint8Array(W * H);
-  const mask2 = new Uint8Array(W * H);
+  // Coordonnées tableau (u,v) de chaque point de l'image redressée
+  const UU = new Float32Array(N), VV = new Float32Array(N);
+  // Classe attendue : 1 jaune, -1 bleu, 0 blanc (non/oui), 2 marge gauche (chiffres), 3 marge haut, 9 reste
+  const CLS = new Int8Array(N);
+  const T = new Float32Array(N);               // dessin attendu : 1 jaune, -1 bleu, 0 blanc
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = j * W + i;
+    const u = (i + 0.5) / W * SU - ML, v = (j + 0.5) / H * SV - MT;
+    UU[k] = u; VV[k] = v;
+    let cls = 9;
+    if (u >= 0 && u < 1 && v >= 0 && v < 1) {
+      cls = 0;
+      for (const c of Board.cells) {
+        if (c.kind === 'digit') continue;
+        if (u >= c.x0 && u < c.x1 && v >= c.y0 && v < c.y1) {
+          cls = c.kind === 'sound' ? 1 : (c.label === 'oui' || c.label === 'non') ? 0 : -1;
+          break;
+        }
+      }
+    } else if (u < 0 && u >= -0.115 && v >= 0 && v < 1) cls = 2;   // colonne des chiffres (pas le bord extrême)
+    else if (v < 0) cls = 3;
+    CLS[k] = cls;
+    T[k] = cls === 1 ? 1 : cls === -1 ? -1 : 0;
+  }
+  // Points utilisés pour le suivi (1 sur 2 dans chaque sens : suffisant et rapide)
+  const SUB = [];
+  for (let j = 0; j < H; j += 2) for (let i = 0; i < W; i += 2) SUB.push(j * W + i);
+  const NS = SUB.length;
+  const sY = new Float32Array(NS), sM = new Uint8Array(NS);
 
   // ── Homographie carré unité → quadrilatère (Heckbert) ──
-  function squareToQuad(p) {
-    const [p0, p1, p2, p3] = p; // HG, HD, BD, BG
+  function quadCoefs(p) {
+    const p0 = p[0], p1 = p[1], p2 = p[2], p3 = p[3]; // HG, HD, BD, BG
     const dx1 = p1.x - p2.x, dx2 = p3.x - p2.x, dx3 = p0.x - p1.x + p2.x - p3.x;
     const dy1 = p1.y - p2.y, dy2 = p3.y - p2.y, dy3 = p0.y - p1.y + p2.y - p3.y;
-    let g, h;
-    if (Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) { g = 0; h = 0; }
-    else {
+    let g = 0, h = 0;
+    if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
       const den = dx1 * dy2 - dx2 * dy1;
       g = (dx3 * dy2 - dx2 * dy3) / den;
       h = (dx1 * dy3 - dx3 * dy1) / den;
     }
-    const a = p1.x - p0.x + g * p1.x, b = p3.x - p0.x + h * p3.x, c = p0.x;
-    const d = p1.y - p0.y + g * p1.y, e = p3.y - p0.y + h * p3.y, f = p0.y;
+    return [p1.x - p0.x + g * p1.x, p3.x - p0.x + h * p3.x, p0.x,
+            p1.y - p0.y + g * p1.y, p3.y - p0.y + h * p3.y, p0.y, g, h];
+  }
+  function squareToQuad(p) {
+    const m = quadCoefs(p);
     return (u, v) => {
-      const w = g * u + h * v + 1;
-      return { x: (a * u + b * v + c) / w, y: (d * u + e * v + f) / w };
+      const w = m[6] * u + m[7] * v + 1;
+      return { x: (m[0] * u + m[1] * v + m[2]) / w, y: (m[3] * u + m[4] * v + m[5]) / w };
     };
   }
 
-  function setCorners(c) {
-    corners = c.map(p => ({ x: p.x, y: p.y }));
-    const map = squareToQuad(corners);
-    lut = new Int32Array(W * H);
-    for (let j = 0; j < H; j++) {
-      for (let i = 0; i < W; i++) {
-        const q = map((i + 0.5) / W, (j + 0.5) / H);
-        const x = Math.min(FW - 1, Math.max(0, Math.round(q.x * FW)));
-        const y = Math.min(FH - 1, Math.max(0, Math.round(q.y * FH)));
-        lut[j * W + i] = (y * FW + x) * 4;
+  // ── Qualité du calage : ressemblance entre l'image et le dessin attendu ──
+  // frame = { data (RGBA), w, h } ; c = 4 coins en pixels de frame
+  const hist = new Int32Array(256);
+  function score(frame, c) {
+    const m = quadCoefs(c), d = frame.data, fw = frame.w, fh = frame.h;
+    hist.fill(0);
+    for (let s = 0; s < NS; s++) {
+      const k = SUB[s], u = UU[k], v = VV[k];
+      const w = m[6] * u + m[7] * v + 1;
+      const x = Math.round((m[0] * u + m[1] * v + m[2]) / w), y = Math.round((m[3] * u + m[4] * v + m[5]) / w);
+      if (x < 0 || y < 0 || x >= fw || y >= fh) { sM[s] = 0; sY[s] = 0; hist[0]++; continue; }
+      const o = (y * fw + x) * 4, r = d[o], g = d[o + 1], b = d[o + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      sM[s] = mx; sY[s] = ((r + g) / 2 - b) / (mx + 1);
+      hist[mx]++;
+    }
+    // On ignore les 35 % de points les plus sombres (pied, ombres fortes)
+    let acc = 0, thr = 0; const lim = NS * 0.35;
+    for (; thr < 256; thr++) { acc += hist[thr]; if (acc > lim) break; }
+    let n = 0, sa = 0, st = 0;
+    for (let s = 0; s < NS; s++) if (sM[s] > thr) { n++; sa += sY[s]; st += T[SUB[s]]; }
+    if (n < 50) return -1;
+    const ma = sa / n, mt = st / n;
+    let sat = 0, saa = 0, stt = 0;
+    for (let s = 0; s < NS; s++) if (sM[s] > thr) {
+      const a = sY[s] - ma, t = T[SUB[s]] - mt;
+      sat += a * t; saa += a * a; stt += t * t;
+    }
+    return sat / Math.sqrt(saa * stt + 1e-9);
+  }
+
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  /** Ajuste les coins pour coller au tableau. Renvoie { c, s }. */
+  function refine(frame, c0, steps, iters) {
+    let c = c0.map(p => ({ x: p.x, y: p.y }));
+    let best = score(frame, c);
+    for (const st of steps) {
+      for (let it = 0; it < iters; it++) {
+        let moved = false;
+        for (const d of DIRS) {             // tout le tableau glisse
+          const c2 = c.map(p => ({ x: p.x + d[0] * st, y: p.y + d[1] * st }));
+          const s = score(frame, c2);
+          if (s > best) { best = s; c = c2; moved = true; }
+        }
+        for (let k = 0; k < 4; k++) for (const d of DIRS) {  // chaque coin bouge
+          const c2 = c.map(p => ({ x: p.x, y: p.y }));
+          c2[k].x += d[0] * st; c2[k].y += d[1] * st;
+          const s = score(frame, c2);
+          if (s > best) { best = s; c = c2; moved = true; }
+        }
+        if (!moved) break;
       }
     }
-    ref = null;
+    return { c, s: best };
   }
 
-  function getCorners() { return corners; }
-  function hasReference() { return !!ref; }
+  // ── Recherche automatique du tableau dans l'image ──
+  function autoFind(frame) {
+    const d = frame.data, fw = frame.w, fh = frame.h;
+    const q = 2, w = Math.floor(fw / q), h = Math.floor(fh / q);   // demi-résolution
+    const yel = new Uint8Array(w * h), blu = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const o = ((j * q) * fw + i * q) * 4, r = d[o], g = d[o + 1], b = d[o + 2];
+      const mx = Math.max(r, g, b) + 1, y = ((r + g) / 2 - b) / mx;
+      if (y > 0.33 && mx > 120) yel[j * w + i] = 1;
+      else if (y < 0.03 && mx > 70 && b > r) blu[j * w + i] = 1;
+    }
+    // Taches jaunes ; on garde celles entourées de bleu
+    const lab = new Int32Array(w * h), stack = new Int32Array(w * h);
+    let nl = 0; const keepPts = [];
+    for (let s0 = 0; s0 < w * h; s0++) {
+      if (!yel[s0] || lab[s0]) continue;
+      nl++; let sp = 0; stack[sp++] = s0; lab[s0] = nl;
+      const pts = []; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+      while (sp) {
+        const k = stack[--sp]; pts.push(k);
+        const x = k % w, y = (k - x) / w;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && yel[k - 1] && !lab[k - 1]) { lab[k - 1] = nl; stack[sp++] = k - 1; }
+        if (x < w - 1 && yel[k + 1] && !lab[k + 1]) { lab[k + 1] = nl; stack[sp++] = k + 1; }
+        if (y > 0 && yel[k - w] && !lab[k - w]) { lab[k - w] = nl; stack[sp++] = k - w; }
+        if (y < h - 1 && yel[k + w] && !lab[k + w]) { lab[k + w] = nl; stack[sp++] = k + w; }
+      }
+      if (pts.length < 40) continue;
+      let nb = 0;
+      for (let y = Math.max(0, y0 - 4); y <= Math.min(h - 1, y1 + 4); y++)
+        for (let x = Math.max(0, x0 - 4); x <= Math.min(w - 1, x1 + 4); x++) nb += blu[y * w + x];
+      if (nb > 0.15 * pts.length) for (const k of pts) keepPts.push(k);
+    }
+    if (keepPts.length < 150) return null;
+    // Boîte orientée (axes principaux) autour du jaune
+    let mx = 0, my = 0;
+    for (const k of keepPts) { mx += k % w; my += Math.floor(k / w); }
+    mx /= keepPts.length; my /= keepPts.length;
+    let sxx = 0, sxy = 0, syy = 0;
+    for (const k of keepPts) { const dx = k % w - mx, dy = Math.floor(k / w) - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ca = Math.cos(ang), sa = Math.sin(ang);
+    let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const k of keepPts) {
+      const dx = k % w - mx, dy = Math.floor(k / w) - my;
+      const a = dx * ca + dy * sa, b = -dx * sa + dy * ca;
+      if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b;
+    }
+    const pt = (a, b) => ({ x: (mx + a * ca - b * sa) * q, y: (my + a * sa + b * ca) * q });
+    const box = [pt(a0, b0), pt(a1, b0), pt(a1, b1), pt(a0, b1)];
+    // La zone jaune occupe u 0.117..0.921 et v 0.122..0.864 du cadre
+    const yu0 = 140 / 1200, yu1 = 1105 / 1200, yv0 = 90 / 735, yv1 = 635 / 735;
+    let best = null;
+    for (let rot = 0; rot < 4; rot++) {
+      const bx = [0, 1, 2, 3].map(i => box[(i + rot) % 4]);
+      const f = squareToQuad(bx);
+      const ext = (u, v) => f((u - yu0) / (yu1 - yu0), (v - yv0) / (yv1 - yv0));
+      const r = refine(frame, [ext(0, 0), ext(1, 0), ext(1, 1), ext(0, 1)], [16, 8, 4, 2, 1], 3);
+      if (!best || r.s > best.s) best = r;
+    }
+    return best;
+  }
 
-  /** Lit l'image vidéo et remplit `cur` (tableau redressé). */
-  function grab(video) {
-    fctx.drawImage(video, 0, 0, FW, FH);
-    const d = fctx.getImageData(0, 0, FW, FH).data;
-    for (let k = 0; k < W * H; k++) {
-      const s = lut[k];
-      cur[k * 3] = d[s]; cur[k * 3 + 1] = d[s + 1]; cur[k * 3 + 2] = d[s + 2];
+  // ── Masque du pied sur le tableau redressé ──
+  const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
+  const L = new Float32Array(N), Y = new Float32Array(N);
+  const m1 = new Uint8Array(N), m2 = new Uint8Array(N), m3 = new Uint8Array(N);
+  const tmp = new Float32Array(N);
+
+  function median(sel) {   // médiane d'un Float32Array (copie triée)
+    if (!sel.length) return 0;
+    const a = Float32Array.from(sel).sort();
+    return a[a.length >> 1];
+  }
+  function boxBlur(src) {
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      let s = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) { const y = j + dj; if (y < 0 || y >= H) continue;
+        for (let di = -1; di <= 1; di++) { const x = i + di; if (x < 0 || x >= W) continue; s += src[y * W + x]; n++; } }
+      tmp[j * W + i] = s / n;
+    }
+    src.set(tmp);
+  }
+  function morph(src, dst, rad, erode) {   // érosion / dilatation carrée
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      let v = erode ? 1 : 0;
+      for (let dj = -rad; dj <= rad && v === (erode ? 1 : 0); dj++) {
+        const y = j + dj;
+        for (let di = -rad; di <= rad; di++) {
+          const x = i + di;
+          const p = (x < 0 || y < 0 || x >= W || y >= H) ? (erode ? 1 : 0) : src[y * W + x];
+          if (erode ? !p : p) { v = erode ? 0 : 1; break; }
+        }
+      }
+      dst[j * W + i] = v;
     }
   }
+  const idx = { y: [], b: [], w: [] };
+  for (let k = 0; k < N; k++) {
+    if (CLS[k] === 1) idx.y.push(k); else if (CLS[k] === -1) idx.b.push(k);
+    else if (CLS[k] === 0 || CLS[k] === 3 || (CLS[k] === 2 && VV[k] < 0.5)) idx.w.push(k);
+  }
+  const pick = (arr, ix) => { const o = new Float32Array(ix.length); for (let i = 0; i < ix.length; i++) o[i] = arr[ix[i]]; return o; };
 
-  /** Mémorise l'image actuelle comme tableau vide. */
-  function captureReference(video) {
-    if (!lut) return false;
-    grab(video);
-    ref = new Float32Array(cur);
-    return true;
+  const bgY = new Float32Array(N), bgL = new Float32Array(N);
+  let bgInit = false;
+
+  function footMask(frame, c) {
+    const m = quadCoefs(c), d = frame.data, fw = frame.w, fh = frame.h;
+    for (let k = 0; k < N; k++) {
+      const u = UU[k], v = VV[k], w = m[6] * u + m[7] * v + 1;
+      const x = Math.round((m[0] * u + m[1] * v + m[2]) / w), y = Math.round((m[3] * u + m[4] * v + m[5]) / w);
+      if (x < 0 || y < 0 || x >= fw || y >= fh) { R[k] = G[k] = B[k] = 0; continue; }
+      const o = (y * fw + x) * 4; R[k] = d[o]; G[k] = d[o + 1]; B[k] = d[o + 2];
+    }
+    boxBlur(R); boxBlur(G); boxBlur(B);
+    for (let k = 0; k < N; k++) {
+      const mx = Math.max(R[k], G[k], B[k]);
+      L[k] = mx; Y[k] = ((R[k] + G[k]) / 2 - B[k]) / (mx + 1);
+    }
+    const yy = median(pick(Y, idx.y)), yb = median(pick(Y, idx.b)), yw = median(pick(Y, idx.w));
+    const Ly = median(pick(L, idx.y)), Lb = median(pick(L, idx.b)), Lw = median(pick(L, idx.w));
+    const ty = (yy + yw) / 2, tb = (yb + yw) / 2;
+    for (let k = 0; k < N; k++) {
+      const cls = CLS[k];
+      let f = 0;
+      if (cls === 1) f = (L[k] < 0.40 * Ly || (Y[k] < ty && L[k] < 0.75 * Ly)) ? 1 : 0;   // très sombre, ou sombre et plus jaune
+      else if (cls === -1) {
+        // Case bleue : comparée à son propre aspect habituel (mémorisé), car certaines
+        // cases du bord restent dans l'ombre. Le pied = plus sombre ET nettement moins bleu.
+        if (!bgInit) { bgY[k] = Y[k]; bgL[k] = L[k]; }
+        f = (Y[k] > Math.max(tb, bgY[k] + 0.15) && L[k] < 0.85 * Math.max(bgL[k], 0.5 * Lb)) ? 1 : 0;
+      }
+      else if (cls === 0 || cls === 2) f = (L[k] < 0.45 * Lw) ? 1 : 0;
+      m1[k] = f;
+    }
+    bgInit = true;
+    morph(m1, m2, 1, true); morph(m2, m1, 1, false);     // ouverture 3×3 (enlève lettres et points isolés)
+    morph(m1, m2, 2, false); morph(m2, m1, 2, true);     // fermeture 5×5 (bouche les trous)
+    // Mémoire des cases bleues : suit vite ce qui n'est pas le pied, très lentement le reste
+    for (let i = 0; i < idx.b.length; i++) {
+      const k = idx.b[i], a = m1[k] ? 0.002 : 0.05;
+      bgY[k] += (Y[k] - bgY[k]) * a; bgL[k] += (L[k] - bgL[k]) * a;
+    }
+    return m1;
+  }
+
+  // ── Pointe : sommet de la plus grande tache ──
+  const lab = new Int32Array(N), stack = new Int32Array(N), dist = new Float32Array(N);
+  const BORDER = new Uint8Array(N);   // bord de la zone surveillée (là où le pied entre)
+  for (let k = 0; k < N; k++) BORDER[k] = (UU[k] > 0.955 || VV[k] > 0.955 || VV[k] < 0.045 || UU[k] < -0.10) ? 1 : 0;
+  function findTip(mask) {
+    morph(mask, m3, 2, true);       // érosion 5×5 : retire les fines traînées
+    lab.fill(0);
+    let bestN = 0, bestL = 0, nl = 0;
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!m3[s0] || lab[s0]) continue;
+      nl++; let sp = 0, n = 0; stack[sp++] = s0; lab[s0] = nl;
+      while (sp) {
+        const k = stack[--sp]; n++;
+        const x = k % W, y = (k - x) / W;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          const kk = yy * W + xx;
+          if (m3[kk] && !lab[kk]) { lab[kk] = nl; stack[sp++] = kk; }
+        }
+      }
+      if (n > bestN) { bestN = n; bestL = nl; }
+    }
+    if (bestN < 25) return null;
+    // La jambe peut entrer par le côté et monter plus haut que les orteils.
+    // On ne garde donc que la partie du pied la plus « enfoncée » dans le tableau
+    // (loin de l'endroit où le pied franchit le bord), puis on prend son sommet.
+    let nEntry = 0, dmax = 0;
+    for (let k = 0; k < N; k++) {
+      if (lab[k] === bestL && BORDER[k]) { dist[k] = 0; nEntry++; } else dist[k] = 1e6;
+    }
+    if (nEntry >= 2) {
+      const D1 = 1, D2 = 1.414;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {       // passe aller
+        const k = y * W + x; let d = dist[k];
+        if (x > 0) d = Math.min(d, dist[k - 1] + D1);
+        if (y > 0) {
+          d = Math.min(d, dist[k - W] + D1);
+          if (x > 0) d = Math.min(d, dist[k - W - 1] + D2);
+          if (x < W - 1) d = Math.min(d, dist[k - W + 1] + D2);
+        }
+        dist[k] = d;
+      }
+      for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { // passe retour
+        const k = y * W + x; let d = dist[k];
+        if (x < W - 1) d = Math.min(d, dist[k + 1] + D1);
+        if (y < H - 1) {
+          d = Math.min(d, dist[k + W] + D1);
+          if (x < W - 1) d = Math.min(d, dist[k + W + 1] + D2);
+          if (x > 0) d = Math.min(d, dist[k + W - 1] + D2);
+        }
+        dist[k] = d;
+      }
+      for (let k = 0; k < N; k++) if (lab[k] === bestL && dist[k] > dmax) dmax = dist[k];
+    }
+    const lim = nEntry >= 2 ? 0.5 * dmax : -1;
+    const inTip = k => lab[k] === bestL && (lim < 0 || dist[k] >= lim);
+    let y0 = -1;
+    for (let k = 0; k < N && y0 < 0; k++) if (inTip(k)) y0 = Math.floor(k / W);
+    const xs = [];
+    for (let y = y0; y <= Math.min(H - 1, y0 + 3); y++) for (let x = 0; x < W; x++) if (inTip(y * W + x)) xs.push(x);
+    xs.sort((a, b) => a - b);
+    const tx = xs[xs.length >> 1], ty = y0 - 2;      // -2 : compense l'érosion
+    return { u: (tx + 0.5) / W * SU - ML, v: (ty + 0.5) / H * SV - MT, area: bestN };
   }
 
   /**
-   * Analyse une image. Options :
-   *  threshold : sensibilité (différence de couleur minimale, 10..120)
-   *  entry     : côté par lequel le pied entre ('bottom'|'top'|'left'|'right')
-   *  offset    : décalage de la pointe (en fraction du tableau, ± 0.1)
-   *  adapt     : mettre à jour lentement la référence quand rien ne bouge
-   * Retour : { present, u, v, area, mask }
+   * Point visé à partir de la pointe détectée.
+   *  - vers le haut : la personne désigne la case juste au-dessus de sa pointe ;
+   *  - recentrage : quand le pied va chercher une case du bord, il se penche et
+   *    la pointe détectée déborde vers l'extérieur (mesuré sur vidéo : ~10 %).
    */
-  function analyze(video, opt) {
-    if (!lut || !ref) return { present: false };
-    grab(video);
-    const thr = opt.threshold;
-    // Mode "chaussette sombre" : en plus d'avoir changé par rapport à la
-    // référence, le point doit être sombre (le tableau est jaune/bleu clair,
-    // les ombres restent plus claires qu'une chaussette noire).
-    const dark = opt.darkSock ? (opt.darkLevel || 80) : 999;
-    let count = 0;
-    for (let k = 0; k < W * H; k++) {
-      const r = cur[k * 3], g = cur[k * 3 + 1], b = cur[k * 3 + 2];
-      const d = Math.max(Math.abs(r - ref[k * 3]), Math.abs(g - ref[k * 3 + 1]), Math.abs(b - ref[k * 3 + 2]));
-      mask[k] = (d > thr && Math.max(r, g, b) < dark) ? 1 : 0;
+  const RECENTER = 0.10;
+  function aimPoint(u, v, aim) {
+    return { u: u - RECENTER * (u - 0.5), v: v - (aim == null ? 0.06 : aim) };
+  }
+
+  // ── État du suivi ──
+  let corners = null;        // coins en pixels de l'image d'analyse
+  let lostCount = 0, lowCount = 0, lastAuto = -1e9, frameNo = 0, lastScore = 0;
+
+  /**
+   * Traite une image. frame = { data, w, h }.
+   * opt.aim : de combien viser au-dessus de la pointe (fraction de la hauteur du tableau)
+   * Retour : { tracked, score, corners(normalisés), present, u, v, area, mask }
+   */
+  function process(frame, opt) {
+    opt = opt || {};
+    frameNo++;
+    if (!corners) {
+      if (frameNo - lastAuto < 8) return { tracked: false, score: 0 };
+      lastAuto = frameNo;
+      const a = autoFind(frame);
+      if (!a || a.s < 0.6) return { tracked: false, score: a ? a.s : 0 };
+      corners = a.c;
     }
-    // Nettoyage : un pixel n'est gardé que s'il a au moins 5 voisins actifs
-    for (let j = 0; j < H; j++) {
-      for (let i = 0; i < W; i++) {
-        const k = j * W + i;
-        if (!mask[k] || i === 0 || j === 0 || i === W - 1 || j === H - 1) { mask2[k] = 0; continue; }
-        let n = 0;
-        n += mask[k - 1] + mask[k + 1] + mask[k - W] + mask[k + W];
-        n += mask[k - W - 1] + mask[k - W + 1] + mask[k + W - 1] + mask[k + W + 1];
-        mask2[k] = n >= 5 ? 1 : 0;
-        count += mask2[k];
+    let r = refine(frame, corners, [2, 1, 0.5], 2);
+    if (r.s < 0.65) {
+      const r2 = refine(frame, r.c, [8, 4, 2, 1], 3);
+      if (r2.s > r.s) r = r2;
+      lostCount = r.s < 0.6 ? lostCount + 1 : 0;
+      if (lostCount > 12) {            // tableau perdu : on le recherche dans toute l'image
+        const a = autoFind(frame);
+        if (a && a.s > r.s) r = a;
+        lostCount = 0;
       }
+    } else lostCount = 0;
+    // Le dessin du tableau se ressemble un peu quand on le retourne (haut ↔ bas).
+    // On vérifie régulièrement que l'autre sens ne colle pas mieux.
+    if (frameNo % 20 === 0) {
+      const f = refine(frame, [r.c[2], r.c[3], r.c[0], r.c[1]], [8, 4, 2, 1], 2);
+      if (f.s > r.s + 0.03) r = f;
     }
-    const minArea = W * H * 0.004; // ~50 points
-    if (count < minArea) {
-      if (opt.adapt) adaptReference(0.03);
-      return { present: false, area: count, mask: mask2 };
+    // Calage médiocre qui dure (tableau mal accroché après un mouvement brusque) :
+    // on le recherche dans toute l'image et on garde le meilleur des deux.
+    lowCount = r.s < 0.78 ? lowCount + 1 : 0;
+    if (lowCount >= 15) {
+      lowCount = 0;
+      const a = autoFind(frame);
+      if (a && a.s > r.s + 0.03) r = a;
     }
-
-    // Recherche de la pointe : on parcourt les lignes/colonnes depuis le
-    // bord opposé à l'entrée ; la pointe est la 1re "tranche" contenant
-    // assez de points (≥ 2), puis la position médiane dans cette tranche
-    // et les 2 suivantes.
-    let tipU = 0, tipV = 0;
-    const along = (opt.entry === 'bottom' || opt.entry === 'top');
-    const n1 = along ? H : W, n2 = along ? W : H;
-    const dir = (opt.entry === 'bottom' || opt.entry === 'right') ? 1 : -1;
-    const start = dir === 1 ? 0 : n1 - 1;
-    // Une tranche compte si elle a ≥ 3 points ET que la tranche suivante
-    // (vers l'entrée du pied) en a aussi : évite les points isolés.
-    const sliceCount = a => {
-      let c = 0;
-      for (let b = 0; b < n2; b++) { c += along ? mask2[a * W + b] : mask2[b * W + a]; }
-      return c;
-    };
-    let found = -1;
-    for (let s = 0; s < n1 - 1; s++) {
-      const a = start + dir * s;
-      if (sliceCount(a) >= 3 && sliceCount(a + dir) >= 3) { found = a; break; }
+    corners = r.c; lastScore = r.s;
+    const norm = corners.map(p => ({ x: p.x / frame.w, y: p.y / frame.h }));
+    if (r.s < 0.6) return { tracked: false, score: r.s, corners: norm };
+    const mask = footMask(frame, corners);
+    const tip = findTip(mask);
+    const out = { tracked: true, score: r.s, corners: norm, mask, present: !!tip };
+    if (tip) {
+      out.tipU = tip.u; out.tipV = tip.v;                 // pointe réelle
+      const q = aimPoint(tip.u, tip.v, opt.aim);
+      out.u = q.u; out.v = q.v;                           // point visé
+      out.area = tip.area;
     }
-    if (found < 0) return { present: false, area: count, mask: mask2 };
-    const pos = [];
-    for (let t = 0; t < 3; t++) {
-      const a = found + dir * t;
-      if (a < 0 || a >= n1) break;
-      for (let b = 0; b < n2; b++) { if (along ? mask2[a * W + b] : mask2[b * W + a]) pos.push(b); }
-    }
-    pos.sort((x, y) => x - y);
-    const med = pos[Math.floor(pos.length / 2)];
-    if (along) { tipV = (found + 0.5) / H; tipU = (med + 0.5) / W; }
-    else { tipU = (found + 0.5) / W; tipV = (med + 0.5) / H; }
-
-    // Décalage réglable dans le sens de la pointe
-    const off = opt.offset || 0;
-    if (opt.entry === 'bottom') tipV -= off;
-    else if (opt.entry === 'top') tipV += off;
-    else if (opt.entry === 'right') tipU -= off;
-    else tipU += off;
-
-    return { present: true, u: tipU, v: tipV, area: count, mask: mask2 };
+    return out;
   }
 
-  /** Fait glisser doucement la référence vers l'image actuelle (lumière qui change). */
-  function adaptReference(alpha) {
-    for (let k = 0; k < W * H * 3; k++) ref[k] += (cur[k] - ref[k]) * alpha;
+  /** Coins donnés à la main (normalisés 0..1) pour une image de taille w×h. */
+  function setCorners(c, w, h) {
+    corners = c ? c.map(p => ({ x: p.x * w, y: p.y * h })) : null;
+    lostCount = 0;
   }
+  function reset() { corners = null; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
 
-  return { W, H, setCorners, getCorners, captureReference, hasReference, analyze, squareToQuad };
-})();
+  // ── Partie navigateur : lecture de l'image vidéo ──
+  let canvas = null, ctx = null;
+  function grab(video) {
+    const vw = video.videoWidth || 640, vh = video.videoHeight || 360;
+    const sc = 640 / Math.max(vw, vh);
+    const fw = Math.max(2, Math.round(vw * sc)), fh = Math.max(2, Math.round(vh * sc));
+    if (!canvas) { canvas = document.createElement('canvas'); ctx = canvas.getContext('2d', { willReadFrequently: true }); }
+    if (canvas.width !== fw || canvas.height !== fh) {
+      // La taille change (autre caméra, rotation) : les coins suivent
+      if (corners && canvas.width > 2) corners = corners.map(p => ({ x: p.x * fw / canvas.width, y: p.y * fh / canvas.height }));
+      canvas.width = fw; canvas.height = fh;
+    }
+    ctx.drawImage(video, 0, 0, fw, fh);
+    return { data: ctx.getImageData(0, 0, fw, fh).data, w: fw, h: fh };
+  }
+  function analyze(video, opt) { return process(grab(video), opt); }
+  function setCornersFor(video, c) { const f = grab(video); setCorners(c, f.w, f.h); }
+
+  const api = {
+    W, H, ML, MR, MT, MB, UU, VV,
+    squareToQuad, score, refine, autoFind, footMask, findTip,
+    process, analyze, aimPoint, setCorners, setCornersFor, reset,
+    getScore: () => lastScore
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.Vision = api;
+})(typeof window !== 'undefined' ? window : globalThis);

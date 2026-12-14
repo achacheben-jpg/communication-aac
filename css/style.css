@@ -74,3 +74,8 @@ section { margin: 10px 12px 0; }
 .panel input[type=checkbox] { width: 22px; height: 22px; }
 .panel input[type=password], .panel select { width: 100%; margin-top: 4px; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid #34495e; background: #0f1720; color: var(--text); }
 .panel .btn { width: 100%; margin-top: 8px; }
+
+/* Colonne des chiffres (à gauche du cadre) */
+.mc.digit { background: #fff; color: #000; font-size: 9px; }
+.chip.digit { background: #fff; color: #000; }
+#mini { aspect-ratio: 1.8; }
