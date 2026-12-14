@@ -259,7 +259,10 @@ window.App = (function () {
     if (picking) return;
     if (calibrating) { drawOverlay(null); return; }
     if (!running || video.readyState < 2 || video.paused) return;
+    const tA = performance.now();
     const r = Vision.analyze(video, { aim: S.aim });
+    const cost = performance.now() - tA;
+    predictTip(r, t, cost);
     if (r.corners) { corners = r.corners; mapFn = Vision.squareToQuad(corners); }
     // Message quand le tableau est perdu / retrouvé
     if (r.tracked) {
@@ -289,6 +292,24 @@ window.App = (function () {
     }
     showHover(hoverCell, d.progress, r.tracked);
     drawOverlay(r);
+  }
+
+  // Retard d'affichage : l'image est analysée puis dessinée un peu plus tard, pendant que le pied
+  // continue de bouger. Pour l'affichage seulement, on avance le point rouge selon la vitesse du pied.
+  let vel = { u: 0, v: 0 }, prevTip = null;
+  function predictTip(r, t, cost) {
+    if (!(r.tracked && r.present)) { prevTip = null; vel = { u: 0, v: 0 }; return; }
+    if (prevTip && t > prevTip.t) {
+      const dt = (t - prevTip.t) / 1000;
+      const k = 0.5;
+      vel.u += k * ((r.tipU - prevTip.u) / dt - vel.u);
+      vel.v += k * ((r.tipV - prevTip.v) / dt - vel.v);
+    }
+    prevTip = { t, u: r.tipU, v: r.tipV };
+    const ahead = (cost + 70) / 1000;                       // temps d'analyse + retard de la caméra
+    const cl = x => Math.max(-0.06, Math.min(0.06, x));
+    r.drawU = r.tipU + cl(vel.u * ahead);
+    r.drawV = r.tipV + cl(vel.v * ahead);
   }
 
   function resetHover() { dwell.reset(); hoverCell = null; }
@@ -500,7 +521,7 @@ window.App = (function () {
     // Pointe
     if (r && r.present && r.aimU != null) {
       const dpr = window.devicePixelRatio || 1;
-      const [x0, y0] = P(r.tipU, r.tipV);          // pointe du pied (petit point blanc)
+      const [x0, y0] = P(r.drawU != null ? r.drawU : r.tipU, r.drawV != null ? r.drawV : r.tipV);          // pointe du pied (petit point blanc)
       const [x, y] = P(r.aimU, r.aimV);            // point visé (rouge)
       // Gros point rouge = vraie pointe du pied ; petit anneau blanc = case visée (au-dessus)
       octx.strokeStyle = 'rgba(255,255,255,0.8)'; octx.lineWidth = 2;
