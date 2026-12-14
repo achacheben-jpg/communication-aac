@@ -254,7 +254,7 @@ window.App = (function () {
   let lastT = 0;
   function loop(t) {
     requestAnimationFrame(loop);
-    if (t - lastT < 60) return;       // ~16 images / seconde
+    if (t - lastT < 40) return;       // ~16 images / seconde
     lastT = t;
     if (picking) return;
     if (calibrating) { drawOverlay(null); return; }
@@ -502,11 +502,12 @@ window.App = (function () {
       const dpr = window.devicePixelRatio || 1;
       const [x0, y0] = P(r.tipU, r.tipV);          // pointe du pied (petit point blanc)
       const [x, y] = P(r.aimU, r.aimV);            // point visé (rouge)
-      octx.strokeStyle = '#fff'; octx.lineWidth = 2;
+      // Gros point rouge = vraie pointe du pied ; petit anneau blanc = case visée (au-dessus)
+      octx.strokeStyle = 'rgba(255,255,255,0.8)'; octx.lineWidth = 2;
       octx.beginPath(); octx.moveTo(x0, y0); octx.lineTo(x, y); octx.stroke();
-      octx.fillStyle = '#fff'; octx.beginPath(); octx.arc(x0, y0, 4 * dpr, 0, Math.PI * 2); octx.fill();
-      octx.fillStyle = '#e74c3c';
-      octx.beginPath(); octx.arc(x, y, 7 * dpr, 0, Math.PI * 2); octx.fill(); octx.stroke();
+      octx.beginPath(); octx.arc(x, y, 5 * dpr, 0, Math.PI * 2); octx.stroke();
+      octx.fillStyle = '#e74c3c'; octx.strokeStyle = '#fff'; octx.lineWidth = 2;
+      octx.beginPath(); octx.arc(x0, y0, 7 * dpr, 0, Math.PI * 2); octx.fill(); octx.stroke();
     }
   }
 
