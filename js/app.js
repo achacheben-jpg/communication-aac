@@ -68,7 +68,29 @@ window.App = (function () {
     try { await video.play(); } catch (e) { }
     const track = stream.getVideoTracks()[0];
     setStatus('Caméra active : ' + (track && track.label ? track.label : 'caméra de l’appareil'));
-    listCameras();
+    const cams = await listCameras();
+    // Tablette ou ordinateur Windows : la caméra choisie « automatiquement » est souvent celle de face.
+    // Si on n'a rien choisi, on prend la caméra dont le nom indique l'arrière.
+    if (!deviceId && cams) {
+      const facing = track && track.getSettings ? track.getSettings().facingMode : '';
+      const back = cams.find(c => BACK_RE.test(c.label));
+      const cur = track && track.getSettings ? track.getSettings().deviceId : '';
+      if (facing !== 'environment' && back && back.deviceId !== cur) return startCamera(back.deviceId);
+    }
+  }
+  const BACK_RE = /back|rear|environment|arri[eè]re|world|dos/i;
+
+  /** Passe à la caméra suivante de la liste (bouton 🔄). */
+  async function nextCamera() {
+    let devices = [];
+    try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { }
+    if (devices.length < 2) { setStatus(devices.length ? 'Une seule caméra détectée sur cet appareil.' : 'Aucune caméra détectée.', true); return; }
+    const cur = stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings().deviceId : '';
+    const i = devices.findIndex(d => d.deviceId === cur);
+    const nx = devices[(i + 1) % devices.length];
+    try { localStorage.setItem('aac_camera', nx.deviceId); } catch (e) { }
+    await startCamera(nx.deviceId);
+    setStatus('Caméra : ' + (nx.label || 'caméra ' + (((i + 1) % devices.length) + 1)) + ' (touchez 🔄 pour changer encore)');
   }
 
   /** Remplit la liste des caméras disponibles (y compris une caméra USB sur iPad). */
@@ -80,7 +102,7 @@ window.App = (function () {
     const cams = devices.filter(d => d.kind === 'videoinput');
     let current = '';
     try { current = localStorage.getItem('aac_camera') || ''; } catch (e) { }
-    sel.innerHTML = '<option value="">Automatique (caméra arrière)</option>';
+    sel.innerHTML = '<option value="">Automatique (caméra arrière si possible)</option>';
     cams.forEach((c, i) => {
       const o = document.createElement('option');
       o.value = c.deviceId;
@@ -88,6 +110,7 @@ window.App = (function () {
       if (c.deviceId === current) o.selected = true;
       sel.appendChild(o);
     });
+    return cams;
   }
 
   function stopVideoSource() {
@@ -615,6 +638,7 @@ window.App = (function () {
     initHandles();
     bindSettings();
     $('btn-calib').onclick = startCalibration;
+    $('btn-cam').onclick = () => { unlockAudio(); nextCamera(); };
     $('btn-ref').onclick = () => { unlockAudio(); findBoard(); };
     $('btn-ok').onclick = validateCalibration;
     $('btn-cancel').onclick = cancelCalibration;
