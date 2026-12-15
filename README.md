@@ -11,6 +11,7 @@ phrase et la lit à voix haute.
    **Sur l'écran d'accueil**.
 3. Ouvrir l'application depuis l'écran d'accueil et **autoriser la caméra**.
    Sur une tablette ou un ordinateur Windows, touchez le bouton 🔄 en haut pour choisir la caméra arrière.
+   Si l'image scintille, choisissez la caméra une seule fois dans ⚙ puis laissez-la se stabiliser.
 
 ## Préparer un essai
 
