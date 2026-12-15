@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=17">
+  <link rel="stylesheet" href="css/style.css?v=18">
 </head>
 <body>
 
@@ -88,7 +88,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 17</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 18</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
@@ -107,6 +107,8 @@
         <input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
       <button id="s-key-test" class="btn primary">💾 Enregistrer et tester la clé</button>
       <p id="s-key-state" class="hint"></p>
+      <button id="s-key-share" class="btn">🔗 Envoyer la clé à un autre appareil (lien)</button>
+      <p class="hint">Saisissez la clé une seule fois ici, puis envoyez-vous ce lien et ouvrez-le sur la tablette, l'iPhone… La clé est rangée sur chaque appareil, jamais publiée sur le site.</p>
 
       <h3>Apprentissage</h3>
       <p id="s-learn" class="hint"></p>
@@ -128,12 +130,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=17"></script>
-  <script src="js/vision.js?v=17"></script>
-  <script src="js/dwell.js?v=17"></script>
-  <script src="js/learn.js?v=17"></script>
-  <script src="js/ia.js?v=17"></script>
-  <script src="js/app.js?v=17"></script>
+  <script src="js/board.js?v=18"></script>
+  <script src="js/vision.js?v=18"></script>
+  <script src="js/dwell.js?v=18"></script>
+  <script src="js/learn.js?v=18"></script>
+  <script src="js/ia.js?v=18"></script>
+  <script src="js/app.js?v=18"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>

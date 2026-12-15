@@ -674,6 +674,7 @@ window.App = (function () {
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
     $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
+    $('s-key-share').onclick = shareKeyLink;
     $('s-key-test').onclick = async () => {
       const k = $('s-key').value.trim();
       IA.setKey(k);
@@ -708,8 +709,33 @@ window.App = (function () {
     $('s-foot-reset').onclick = forgetFoot;
   }
 
+  // ═════════ Clé partagée entre appareils ═════════
+  // Le lien de configuration contient la clé après le « # » : cette partie n'est jamais envoyée
+  // à un serveur. L'appli la range sur l'appareil puis la retire de l'adresse.
+  function receiveKeyFromLink() {
+    const m = /(?:^|[#&])cle=([^&]+)/.exec(location.hash || '');
+    if (!m) return false;
+    let k = ''; try { k = decodeURIComponent(m[1]).trim(); } catch (e) { }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    if (!/^sk-ant-[\w-]{20,}$/.test(k)) { setStatus('Lien de configuration invalide : clé non reconnue.', true); return false; }
+    IA.setKey(k);
+    setStatus('Clé API reçue et enregistrée sur cet appareil ✔ (vous pouvez la tester dans ⚙).');
+    return true;
+  }
+  async function shareKeyLink() {
+    const k = IA.getKey();
+    if (!k) { alert('Saisissez d’abord la clé dans ce champ.'); return; }
+    const url = location.origin + location.pathname + '#cle=' + encodeURIComponent(k);
+    if (!confirm('Ce lien contient votre clé secrète. Envoyez-le uniquement à vous-même (message, e-mail) et ouvrez-le sur l’autre appareil. Continuer ?')) return;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Configuration Lecture du tableau', url });
+      else { await navigator.clipboard.writeText(url); alert('Lien copié. Ouvrez-le sur l’autre appareil.'); }
+    } catch (e) { try { await navigator.clipboard.writeText(url); alert('Lien copié. Ouvrez-le sur l’autre appareil.'); } catch (_) { prompt('Copiez ce lien :', url); } }
+  }
+
   // ═════════ Démarrage ═════════
   async function init() {
+    const gotKey = receiveKeyFromLink();
     buildMini();
     initHandles();
     bindSettings();
@@ -735,7 +761,7 @@ window.App = (function () {
 
     await startCamera();
     running = true;
-    setStatus('Je cherche le tableau… montrez-le en entier à la caméra.');
+    if (!gotKey) setStatus('Je cherche le tableau… montrez-le en entier à la caméra.');
     try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
     requestAnimationFrame(loop);
   }
