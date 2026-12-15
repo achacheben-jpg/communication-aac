@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=18">
+  <link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body>
 
@@ -88,7 +88,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 18</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 19</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
@@ -102,7 +102,7 @@
 
       <h3>Voix et IA</h3>
       <label class="chk"><input id="s-announce" type="checkbox"> Dire chaque case à voix haute</label>
-      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer la phrase en direct (après chaque case)</label>
+      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer la phrase dès que le pied sort du tableau</label>
       <label>Clé API Anthropic (reste sur ce téléphone)
         <input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
       <button id="s-key-test" class="btn primary">💾 Enregistrer et tester la clé</button>
@@ -130,12 +130,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=18"></script>
-  <script src="js/vision.js?v=18"></script>
-  <script src="js/dwell.js?v=18"></script>
-  <script src="js/learn.js?v=18"></script>
-  <script src="js/ia.js?v=18"></script>
-  <script src="js/app.js?v=18"></script>
+  <script src="js/board.js?v=19"></script>
+  <script src="js/vision.js?v=19"></script>
+  <script src="js/dwell.js?v=19"></script>
+  <script src="js/learn.js?v=19"></script>
+  <script src="js/ia.js?v=19"></script>
+  <script src="js/app.js?v=19"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>

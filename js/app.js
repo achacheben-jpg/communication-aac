@@ -362,6 +362,7 @@ window.App = (function () {
       u = r.u + lo.u; v = r.v + lo.v;
       r.aimU = u; r.aimV = v;
     }
+    watchFootExit(present, !!r.tracked, t);
     const d = dwell.update(present, u, v, t);
     hoverCell = d.cell;
     if (d.selected) {
@@ -411,7 +412,7 @@ window.App = (function () {
     phrase = '';
     renderSeq();
     flashMini(cell);
-    scheduleIA();
+    if (manual) scheduleIA();
   }
 
   function addManual(cell) {
@@ -477,14 +478,31 @@ window.App = (function () {
     $('phrase').classList.toggle('raw', !phrase);
   }
 
-  // Reconstitution en direct : une première lecture rapide moins d'une seconde après chaque case,
-  // puis une lecture plus soignée quand l'écriture marque une pause.
-  let iaTimer2 = null;
+  // Reconstitution : elle se lance dès que le pied sort du tableau (lecture rapide, puis lecture soignée).
+  // Pour les cases ajoutées ou corrigées à la main (sans pied), elle se lance après 1,2 seconde.
+  let iaTimer2 = null, lastIASig = '', strongSig = '';
+  function startIA() {
+    clearTimeout(iaTimer); clearTimeout(iaTimer2);
+    if (!S.autoIA || !IA.getKey() || !seq.length) return;
+    lastIASig = seq.map(c => c.label).join('|');
+    runIA(true);
+    runIA(false);
+  }
   function scheduleIA() {
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
     if (!S.autoIA || !IA.getKey() || !seq.length) return;
-    iaTimer = setTimeout(() => runIA(true), 700);
-    iaTimer2 = setTimeout(() => runIA(false), 3500);
+    iaTimer = setTimeout(startIA, 1200);
+  }
+  /** Appelée à chaque image : détecte « le pied vient de sortir du tableau ». */
+  let footSeen = false, footAbsentSince = 0;
+  function watchFootExit(present, tracked, t) {
+    if (present) { footSeen = true; footAbsentSince = 0; return; }
+    if (!tracked) return;
+    if (!footAbsentSince) { footAbsentSince = t; return; }
+    if (footSeen && t - footAbsentSince > 500) {
+      footSeen = false;
+      if (seq.length && seq.map(c => c.label).join('|') !== lastIASig) startIA();
+    }
   }
 
   async function runIA(live) {
@@ -495,6 +513,8 @@ window.App = (function () {
     try {
       const r = await IA.reconstruct(seq.slice(), { live: !!live });
       if (sig !== seq.map(c => c.label).join('|')) return;     // d'autres cases ont été ajoutées entre-temps
+      if (live && strongSig === sig) return;                   // la lecture soignée est déjà arrivée
+      if (!live) strongSig = sig;
       phrase = r.phrase;
       if (r.fromMemory) setStatus('Phrase reconnue grâce à une correction précédente.');
       $('phrase').textContent = phrase;
