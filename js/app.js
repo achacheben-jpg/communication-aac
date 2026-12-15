@@ -46,12 +46,12 @@ window.App = (function () {
 
   // ═════════ Caméra ═════════
   let camToken = 0;
-  async function startCamera(deviceId) {
+  async function startCamera(deviceId, simple) {
     const token = ++camToken;       // si deux démarrages se croisent, seul le dernier garde la caméra
     stopVideoSource();
     usingFile = false;
     if (deviceId === undefined) { try { deviceId = localStorage.getItem('aac_camera') || ''; } catch (e) { deviceId = ''; } }
-    const base = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const base = simple ? {} : { width: { ideal: 1280 }, height: { ideal: 720 } };
     const constraints = deviceId
       ? { video: Object.assign({ deviceId: { exact: deviceId } }, base), audio: false }
       : { video: Object.assign({ facingMode: { ideal: 'environment' } }, base), audio: false };
@@ -72,6 +72,28 @@ window.App = (function () {
     const track = stream.getVideoTracks()[0];
     setStatus('Caméra active : ' + (track && track.label ? track.label : 'caméra de l’appareil'));
     listCameras();
+    checkPicture(token, deviceId, simple);
+  }
+
+  /** Vérifie que la caméra donne vraiment une image (certaines caméras de tablette restent noires). */
+  function checkPicture(token, deviceId, simple) {
+    setTimeout(() => {
+      if (token !== camToken || usingFile || !stream) return;
+      const track = stream.getVideoTracks()[0];
+      let black = video.readyState < 2 || !video.videoWidth || (track && track.muted);
+      if (!black) {
+        try {
+          const c = document.createElement('canvas'); c.width = 32; c.height = 24;
+          const x = c.getContext('2d'); x.drawImage(video, 0, 0, 32, 24);
+          const d = x.getImageData(0, 0, 32, 24).data; let sum = 0;
+          for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+          black = sum / (d.length / 4 * 3) < 2;
+        } catch (e) { }
+      }
+      if (!black) return;
+      if (deviceId && !simple) { startCamera(deviceId, true); return; }     // 2e essai : réglages d'image les plus simples
+      setStatus('Cette caméra ne donne pas d’image (écran noir). Elle est peut-être utilisée par une autre application, ou ce n’est pas une vraie caméra (infrarouge). Touchez 🔄 pour essayer la suivante.', true);
+    }, 2500);
   }
 
   /** Passe à la caméra suivante de la liste (bouton 🔄). */
