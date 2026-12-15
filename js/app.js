@@ -45,7 +45,9 @@ window.App = (function () {
 
 
   // ═════════ Caméra ═════════
+  let camToken = 0;
   async function startCamera(deviceId) {
+    const token = ++camToken;       // si deux démarrages se croisent, seul le dernier garde la caméra
     stopVideoSource();
     usingFile = false;
     if (deviceId === undefined) { try { deviceId = localStorage.getItem('aac_camera') || ''; } catch (e) { deviceId = ''; } }
@@ -64,24 +66,22 @@ window.App = (function () {
       setStatus('Caméra refusée : ' + e.message, true);
       return;
     }
+    if (token !== camToken) { try { stream.getTracks().forEach(t => t.stop()); } catch (e) { } return; }
     video.srcObject = stream;
     try { await video.play(); } catch (e) { }
     const track = stream.getVideoTracks()[0];
     setStatus('Caméra active : ' + (track && track.label ? track.label : 'caméra de l’appareil'));
-    const cams = await listCameras();
-    // Tablette ou ordinateur Windows : la caméra choisie « automatiquement » est souvent celle de face.
-    // Si on n'a rien choisi, on prend la caméra dont le nom indique l'arrière.
-    if (!deviceId && cams) {
-      const facing = track && track.getSettings ? track.getSettings().facingMode : '';
-      const back = cams.find(c => BACK_RE.test(c.label));
-      const cur = track && track.getSettings ? track.getSettings().deviceId : '';
-      if (facing !== 'environment' && back && back.deviceId !== cur) return startCamera(back.deviceId);
-    }
+    listCameras();
   }
-  const BACK_RE = /back|rear|environment|arri[eè]re|world|dos/i;
 
   /** Passe à la caméra suivante de la liste (bouton 🔄). */
+  let switching = false;
   async function nextCamera() {
+    if (switching) return;
+    switching = true;
+    try { await nextCameraInner(); } finally { setTimeout(() => { switching = false; }, 800); }
+  }
+  async function nextCameraInner() {
     let devices = [];
     try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { }
     if (devices.length < 2) { setStatus(devices.length ? 'Une seule caméra détectée sur cet appareil.' : 'Aucune caméra détectée.', true); return; }
