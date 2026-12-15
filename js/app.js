@@ -364,6 +364,8 @@ window.App = (function () {
       r.aimU = u; r.aimV = v;
     }
     watchFootExit(present, !!r.tracked, t);
+    // Filet de sécurité : si le pied n'a pas été vu sortir mais que plus rien n'est ajouté depuis 3,5 s, l'écriture est finie
+    if (S.autoIA && seq.length && Date.now() - lastSelectionAt > 3500 && seq.map(c => c.label).join('|') !== lastIASig) startIA();
     const d = dwell.update(present, u, v, t);
     hoverCell = d.cell;
     if (d.selected) {
