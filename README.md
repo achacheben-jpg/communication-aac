@@ -12,6 +12,7 @@ phrase et la lit à voix haute.
 3. Ouvrir l'application depuis l'écran d'accueil et **autoriser la caméra**.
    Sur une tablette ou un ordinateur Windows, touchez le bouton 🔄 en haut pour choisir la caméra arrière.
    Si l'image scintille, choisissez la caméra une seule fois dans ⚙ puis laissez-la se stabiliser.
+   Pour utiliser la même clé API sur plusieurs appareils : ⚙ puis « Envoyer la clé à un autre appareil (lien) ».
 
 ## Préparer un essai
 
