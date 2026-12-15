@@ -1,9 +1,10 @@
 name: Deploy to GitHub Pages
 
+# Production = branche main (à la racine du site)
+# Préproduction = branche preprod (dans le dossier /preprod/ du site)
 on:
   push:
-    branches: [main]
-  # Permet aussi de relancer manuellement depuis l'onglet Actions
+    branches: [main, preprod]
   workflow_dispatch:
 
 permissions:
@@ -11,9 +12,6 @@ permissions:
   pages: write
   id-token: write
 
-# Évite les déploiements concurrents ; on garde le plus récent et on
-# laisse les déploiements en cours se terminer (sinon on pourrait laisser
-# un déploiement partiel).
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -25,8 +23,31 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout production (main)
         uses: actions/checkout@v4
+        with:
+          ref: main
+          path: site
+
+      - name: Checkout préproduction (preprod)
+        id: pre
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: preprod
+          path: preprod-src
+
+      - name: Assemble le site
+        run: |
+          rm -rf site/.git site/worker
+          if [ -d preprod-src ]; then
+            rm -rf preprod-src/.git preprod-src/worker preprod-src/.github
+            # La préprod garde son propre cache et affiche un bandeau orange
+            sed -i "s/tableau-/preprod-/g" preprod-src/sw.js
+            sed -i "s|<title>Lecture du tableau</title>|<title>[PRÉPROD] Lecture du tableau</title>|" preprod-src/index.html
+            sed -i "s|<body>|<body><div style=\"position:fixed;left:0;bottom:0;z-index:99999;background:#e67e00;color:#fff;font:bold 12px sans-serif;padding:3px 8px;border-top-right-radius:6px;pointer-events:none\">PRÉPRODUCTION</div>|" preprod-src/index.html
+            mv preprod-src site/preprod
+          fi
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -34,10 +55,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # On publie la racine du repo (site statique, pas de build step).
-          # Le dossier `worker/` contient du code Cloudflare et n'est pas
-          # servi par le site : c'est sans impact (ignoré par le navigateur).
-          path: '.'
+          path: site
 
       - name: Deploy to GitHub Pages
         id: deployment

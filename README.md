@@ -79,3 +79,7 @@ la branche `main`.
 - Réglages → Apprentissage : voir le bilan, partager le fichier
   d'apprentissages (utile pour l'analyse), l'importer sur un autre téléphone,
   ou tout oublier.
+
+## Préproduction
+
+Site de test : `/preprod/` (à côté du site normal). Il vient de la branche `preprod` ; le site normal vient de `main`. On pousse d'abord sur `preprod`, on teste, puis on fusionne dans `main`.
