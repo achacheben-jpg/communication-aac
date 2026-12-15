@@ -10,6 +10,7 @@ phrase et la lit à voix haute.
 2. Appuyer sur le bouton **Partager** (carré avec une flèche) puis
    **Sur l'écran d'accueil**.
 3. Ouvrir l'application depuis l'écran d'accueil et **autoriser la caméra**.
+   Sur une tablette ou un ordinateur Windows, touchez le bouton 🔄 en haut pour choisir la caméra arrière.
 
 ## Préparer un essai
 
