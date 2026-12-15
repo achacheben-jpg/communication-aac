@@ -13,6 +13,7 @@ phrase et la lit à voix haute.
    Sur une tablette ou un ordinateur Windows, touchez le bouton 🔄 en haut pour choisir la caméra arrière.
    Si l'image scintille, choisissez la caméra une seule fois dans ⚙ puis laissez-la se stabiliser.
    Pour utiliser la même clé API sur plusieurs appareils : ⚙ puis « Envoyer la clé à un autre appareil (lien) ».
+   La phrase reconstituée est lue à voix haute automatiquement (réglable dans ⚙).
 
 ## Préparer un essai
 
