@@ -12,6 +12,7 @@ window.App = (function () {
     showMask: true,      // afficher la zone détectée
     announce: true,      // dire chaque case à voix haute
     autoIA: true,        // reconstitution automatique
+    autoRead: true,      // lire la phrase à voix haute dès qu'elle est reconstituée
     nonErases: true      // "non" efface la dernière case
   };
   let S = Object.assign({}, DEFAULTS);
@@ -516,6 +517,7 @@ window.App = (function () {
       if (live && strongSig === sig) return;                   // la lecture soignée est déjà arrivée
       if (!live) strongSig = sig;
       phrase = r.phrase;
+      if (!live && S.autoRead && phrase) speak(phrase);     // lecture à voix haute de la phrase soignée
       if (r.fromMemory) setStatus('Phrase reconnue grâce à une correction précédente.');
       $('phrase').textContent = phrase;
       $('phrase').classList.remove('raw');
@@ -529,6 +531,8 @@ window.App = (function () {
       });
     } catch (e) {
       setStatus(e.message, true);
+      // La lecture soignée a échoué : on lit au moins la lecture rapide si elle est déjà affichée
+      if (!live && S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) speak(phrase);
     } finally {
       if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
@@ -664,7 +668,7 @@ window.App = (function () {
     $('s-dwell').value = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s';
     $('s-aim').value = S.aim; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %';
     $('s-mask').checked = S.showMask;
-    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-non').checked = S.nonErases;
+    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases;
     $('s-key').value = IA.getKey();
     renderKeyState();
     renderLearnStats();
@@ -692,6 +696,7 @@ window.App = (function () {
     $('s-mask').onchange = e => { S.showMask = e.target.checked; saveSettings(); };
     $('s-announce').onchange = e => { S.announce = e.target.checked; saveSettings(); };
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
+    $('s-read').onchange = e => { S.autoRead = e.target.checked; saveSettings(); };
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
     $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
     $('s-key-share').onclick = shareKeyLink;
