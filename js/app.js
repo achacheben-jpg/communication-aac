@@ -158,28 +158,43 @@ window.App = (function () {
     requestAnimationFrame(resizeOverlay);
   });
 
-  // ═════════ Caméra agrandie ═════════
-  let big = false;
-  function sizeBigBox() {
-    const box = $('cambox');
-    if (!big) { box.style.width = ''; box.style.height = ''; return; }
-    const r = (video.videoWidth || 16) / (video.videoHeight || 9);
-    const w = Math.min(window.innerWidth, window.innerHeight * r);
-    box.style.width = w + 'px'; box.style.height = (w / r) + 'px';
+  // ═════════ Zoom sur le tableau ═════════
+  // L'image est agrandie pour que le tableau remplisse la zone caméra, et suit le tableau s'il bouge.
+  let zoomOn = false, zs = 1, ztx = 0, zty = 0, zoomRes = 1, zTarget = { s: 1, x: 0, y: 0 };
+  try { zoomOn = localStorage.getItem('aac_zoom') === '1'; } catch (e) { }
+  function updateZoomButton() { $('btn-zoom').classList.toggle('on', zoomOn); $('btn-zoom').setAttribute('aria-pressed', zoomOn); }
+  function toggleZoom() {
+    zoomOn = !zoomOn;
+    try { localStorage.setItem('aac_zoom', zoomOn ? '1' : '0'); } catch (e) { }
+    updateZoomButton();
+    setStatus(zoomOn ? 'Zoom sur le tableau activé : l’image suit le tableau.' : 'Zoom désactivé.');
   }
-  function toggleBig(on) {
-    big = on === undefined ? !big : on;
-    document.body.classList.toggle('bigcam', big);
-    $('btn-zoom').textContent = big ? '✕' : '⤢';
-    sizeBigBox();
-    requestAnimationFrame(resizeOverlay);
+  function updateZoom(norm) {
+    const box = $('cambox'), W = box.clientWidth, H = box.clientHeight;
+    if (!W || !H) return;
+    if (!zoomOn || calibrating) zTarget = { s: 1, x: 0, y: 0 };
+    else if (norm) {
+      const xs = norm.map(p => p.x), ys = norm.map(p => p.y);
+      const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+      const x0 = Math.min(...xs) - 0.14 * bw, x1 = Math.max(...xs) + 0.05 * bw;     // la colonne des chiffres est à gauche
+      const y0 = Math.min(...ys) - 0.06 * bh, y1 = Math.max(...ys) + 0.10 * bh;     // et le pied arrive par le bas
+      const s = Math.max(1, Math.min(4, 1 / Math.max(x1 - x0, y1 - y0, 0.05)));
+      const tx = Math.min(0, Math.max(W - W * s, W / 2 - (x0 + x1) / 2 * W * s));
+      const ty = Math.min(0, Math.max(H - H * s, H / 2 - (y0 + y1) / 2 * H * s));
+      zTarget = { s, x: tx, y: ty };
+    }
+    const k = 0.25;
+    zs += (zTarget.s - zs) * k; ztx += (zTarget.x - ztx) * k; zty += (zTarget.y - zty) * k;
+    if (Math.abs(zs - 1) < 0.003 && zTarget.s === 1) { zs = 1; ztx = 0; zty = 0; }
+    $('camzoom').style.transform = zs === 1 ? '' : `translate(${ztx}px, ${zty}px) scale(${zs})`;
+    const need = Math.min(4, Math.ceil(zs - 0.05));
+    if (need !== zoomRes) { zoomRes = need; resizeOverlay(); }
   }
 
   function resizeOverlay() {
-    sizeBigBox();
     const box = $('cambox');
-    overlay.width = box.clientWidth * (window.devicePixelRatio || 1);
-    overlay.height = box.clientHeight * (window.devicePixelRatio || 1);
+    overlay.width = box.clientWidth * (window.devicePixelRatio || 1) * zoomRes;
+    overlay.height = box.clientHeight * (window.devicePixelRatio || 1) * zoomRes;
     overlay.style.width = box.clientWidth + 'px';
     overlay.style.height = box.clientHeight + 'px';
     placeHandles();
@@ -189,7 +204,6 @@ window.App = (function () {
   // ═════════ Calibration ═════════
   function startCalibration() {
     if (picking) endFootPick(false);
-    toggleBig(false);
     calibrating = true;
     running = false;
     if (!corners) corners = [{ x: 0.15, y: 0.15 }, { x: 0.85, y: 0.15 }, { x: 0.85, y: 0.85 }, { x: 0.15, y: 0.85 }];
@@ -211,7 +225,7 @@ window.App = (function () {
   }
 
   function initHandles() {
-    const box = $('cambox');
+    const box = $('camzoom');
     document.querySelectorAll('.handle').forEach((h, i) => {
       let dragging = false;
       h.addEventListener('pointerdown', e => { dragging = true; h.setPointerCapture(e.pointerId); e.preventDefault(); });
@@ -266,7 +280,7 @@ window.App = (function () {
   function footTap(e) {
     if (!picking || !corners) return;
     if (e.target.closest && e.target.closest('#footcmds, #btn-zoom')) return;
-    const box = $('cambox').getBoundingClientRect();
+    const box = $('camzoom').getBoundingClientRect();
     const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
     if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { toast('Touchez le bout du pied, sur le tableau.', true); return; }
     pickView = { tapU: q.u, tapV: q.v };
@@ -328,6 +342,7 @@ window.App = (function () {
     const cost = performance.now() - tA;
     predictTip(r, t, cost);
     if (r.corners) { corners = r.corners; mapFn = Vision.squareToQuad(corners); }
+    updateZoom(r.corners || null);
     // Message quand le tableau est perdu / retrouvé
     if (r.tracked) {
       if (!wasTracked) setStatus('Tableau repéré ✔ — il est suivi automatiquement.');
@@ -407,6 +422,7 @@ window.App = (function () {
       if (old.tipU != null) Learn.addCellFix(old.tipU, old.tipV, old, cell);
       seq[fixIndex] = Object.assign({}, cell, { tipU: old.tipU, tipV: old.tipV, fixed: true });
       fixIndex = -1;
+      $('miniwrap').classList.add('hidden');
       phrase = '';
       renderSeq();
       const st = Learn.stats();
@@ -419,10 +435,10 @@ window.App = (function () {
 
   /** Touche sur une case déjà validée : on prépare son remplacement. */
   function startFix(i) {
-    if (fixIndex === i) { fixIndex = -1; renderSeq(); setStatus(''); return; }
+    if (fixIndex === i) { fixIndex = -1; $('miniwrap').classList.add('hidden'); renderSeq(); setStatus(''); return; }
     fixIndex = i;
     renderSeq();
-    $('miniwrap').classList.remove('collapsed');
+    $('miniwrap').classList.remove('hidden');
     setStatus(`Touchez la bonne case sur le mini tableau pour remplacer « ${seq[i].label} ».`);
   }
 
@@ -443,8 +459,8 @@ window.App = (function () {
     setStatus(`Phrase apprise. ${st.examples} phrase(s) mémorisée(s) : l'IA s'en servira la prochaine fois.`);
   }
 
-  function eraseLast() { seq.pop(); fixIndex = -1; phrase = ''; renderSeq(); scheduleIA(); }
-  function eraseAll() { seq.length = 0; fixIndex = -1; phrase = ''; $('alts').innerHTML = ''; renderSeq(); }
+  function eraseLast() { seq.pop(); fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; renderSeq(); scheduleIA(); }
+  function eraseAll() { seq.length = 0; fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; $('alts').innerHTML = ''; renderSeq(); }
 
   function renderSeq() {
     const el = $('seq');
@@ -458,7 +474,6 @@ window.App = (function () {
     });
     el.scrollLeft = el.scrollWidth;
     $('phrase').textContent = phrase || IA.naive(seq) || '…';
-    $('hud-phrase').textContent = $('phrase').textContent;
     $('phrase').classList.toggle('raw', !phrase);
   }
 
@@ -546,7 +561,6 @@ window.App = (function () {
     const bar = $('hoverbar');
     if (!cell) { el.textContent = tracked ? 'Pied hors du tableau' : 'Tableau non repéré'; bar.style.width = '0%'; }
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
-    if (big) { $('hud-hover').textContent = el.textContent; $('hud-barfill').style.width = bar.style.width; }
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -700,8 +714,8 @@ window.App = (function () {
     initHandles();
     bindSettings();
     $('btn-calib').onclick = startCalibration;
-    $('btn-zoom').onclick = () => toggleBig();
-    new MutationObserver(() => { $('hud-phrase').textContent = $('phrase').textContent; }).observe($('phrase'), { childList: true, characterData: true, subtree: true });
+    $('btn-zoom').onclick = toggleZoom;
+    updateZoomButton();
     $('btn-cam').onclick = () => { unlockAudio(); nextCamera(); };
     $('btn-ref').onclick = () => { unlockAudio(); findBoard(); };
     $('btn-ok').onclick = validateCalibration;
@@ -717,7 +731,6 @@ window.App = (function () {
     $('btn-fix').onclick = correctPhrase;
     $('btn-erase').onclick = eraseLast;
     $('btn-clear').onclick = () => { if (!seq.length || confirm('Tout effacer ?')) eraseAll(); };
-    $('btn-mini').onclick = () => $('miniwrap').classList.toggle('collapsed');
     renderSeq();
 
     await startCamera();

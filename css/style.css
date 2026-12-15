@@ -86,13 +86,7 @@ section { margin: 10px 12px 0; }
 .hint.ok { color: #2ecc71; font-weight: 700; }
 .hint.bad { color: var(--red); font-weight: 700; }
 
-/* Caméra agrandie : l'image occupe tout l'écran, avec la case visée et la phrase par-dessus */
-.camtool { position: absolute; right: 8px; bottom: 8px; z-index: 6; width: 44px; height: 44px; border-radius: 12px; border: 0; background: rgba(0,0,0,0.6); color: #fff; font-size: 24px; }
-#hud { display: none; }
-body.bigcam { overflow: hidden; }
-body.bigcam #cambox { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; box-shadow: 0 0 0 200vmax #000; }
-body.bigcam #hud { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 8px 60px 8px 10px; background: linear-gradient(transparent, rgba(0,0,0,0.75)); color: #fff; pointer-events: none; }
-body.bigcam #hud-hover { font-size: 28px; font-weight: 800; text-align: center; }
-body.bigcam #hud-bar { height: 6px; background: rgba(255,255,255,0.25); border-radius: 3px; margin: 4px 0; }
-body.bigcam #hud-barfill { height: 100%; width: 0; background: #2ecc71; border-radius: 3px; }
-body.bigcam #hud-phrase { font-size: 18px; text-align: center; min-height: 22px; }
+/* Zoom sur le tableau */
+#camzoom { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.camtool { position: absolute; right: 8px; bottom: 8px; z-index: 6; width: 44px; height: 44px; border-radius: 12px; border: 0; background: rgba(0,0,0,0.6); color: #fff; font-size: 22px; }
+.camtool.on { background: #2ecc71; color: #000; }

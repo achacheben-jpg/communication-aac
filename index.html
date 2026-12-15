@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=16">
+  <link rel="stylesheet" href="css/style.css?v=17">
 </head>
 <body>
 
@@ -25,11 +25,11 @@
 
   <!-- Caméra -->
   <div id="cambox">
+    <div id="camzoom">
     <video id="video" autoplay muted playsinline></video>
     <canvas id="overlay"></canvas>
     <div id="toast" class="hidden"></div>
-    <button id="btn-zoom" class="camtool" aria-label="Agrandir la caméra">⤢</button>
-    <div id="hud"><div id="hud-hover">—</div><div id="hud-bar"><div id="hud-barfill"></div></div><div id="hud-phrase"></div></div>
+    <button id="btn-zoom" class="camtool" aria-label="Zoom sur le tableau">🔍</button>
     <div id="footcmds" class="hidden">
       <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
       <button id="btn-foot-cancel" class="btn">Annuler</button>
@@ -39,6 +39,7 @@
       <div class="handle" data-i="1"><span>HD</span></div>
       <div class="handle" data-i="2"><span>BD</span></div>
       <div class="handle" data-i="3"><span>BG</span></div>
+    </div>
     </div>
   </div>
   <div id="calibbar" class="hidden">
@@ -75,19 +76,19 @@
     <div class="row">
       <button id="btn-fix" class="btn learn">✏️ Ce n'est pas ça : noter la bonne phrase</button>
     </div>
-    <p class="hint">Pour corriger une case mal détectée : touchez-la dans « Ce qu'il montre », puis touchez la bonne case du mini tableau. L'application apprend de chaque correction.</p>
+    <p class="hint">Pour corriger une case mal détectée : touchez-la dans « Ce qu'il montre » ; le tableau apparaît, touchez alors la bonne case. L'application apprend de chaque correction.</p>
   </section>
 
   <!-- Mini tableau -->
-  <section id="miniwrap">
-    <div class="label">Tableau (toucher une case = l'ajouter) <button id="btn-mini" class="btn tiny">afficher / masquer</button></div>
+  <section id="miniwrap" class="hidden">
+    <div class="label">Touchez la bonne case pour remplacer celle qui était fausse</div>
     <div id="mini"></div>
   </section>
 
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 16</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 17</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
@@ -127,12 +128,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=16"></script>
-  <script src="js/vision.js?v=16"></script>
-  <script src="js/dwell.js?v=16"></script>
-  <script src="js/learn.js?v=16"></script>
-  <script src="js/ia.js?v=16"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/board.js?v=17"></script>
+  <script src="js/vision.js?v=17"></script>
+  <script src="js/dwell.js?v=17"></script>
+  <script src="js/learn.js?v=17"></script>
+  <script src="js/ia.js?v=17"></script>
+  <script src="js/app.js?v=17"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>
