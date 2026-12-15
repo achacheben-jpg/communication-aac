@@ -519,7 +519,7 @@ window.App = (function () {
       if (live && strongSig === sig) return;                   // la lecture soignée est déjà arrivée
       if (!live) strongSig = sig;
       phrase = r.phrase;
-      if (!live && S.autoRead && phrase) speak(phrase);     // lecture à voix haute de la phrase soignée
+      if (!live && S.autoRead && phrase) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }     // lecture à voix haute, puis champ vide
       if (r.fromMemory) setStatus('Phrase reconnue grâce à une correction précédente.');
       $('phrase').textContent = phrase;
       $('phrase').classList.remove('raw');
@@ -534,7 +534,7 @@ window.App = (function () {
     } catch (e) {
       setStatus(e.message, true);
       // La lecture soignée a échoué : on lit au moins la lecture rapide si elle est déjà affichée
-      if (!live && S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) speak(phrase);
+      if (!live && S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }
     } finally {
       if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
@@ -546,14 +546,29 @@ window.App = (function () {
     if (txt) speak(txt);
   }
 
-  function speak(text) {
-    if (!('speechSynthesis' in window)) return;
+  /** Dit le texte à voix haute. `done` est appelé quand la lecture est finie (ou, au pire, après un délai). */
+  function speak(text, done) {
+    let finished = false, tm = null;
+    const fin = () => { if (finished) return; finished = true; clearTimeout(tm); if (done) done(); };
+    if (done) tm = setTimeout(fin, 3000 + text.length * 120);
+    if (!('speechSynthesis' in window)) { if (done) setTimeout(fin, 1500); return; }
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'fr-FR'; u.rate = 0.95;
     const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('fr'));
     if (v) u.voice = v;
+    u.onend = fin; u.onerror = fin;
     speechSynthesis.speak(u);
+  }
+
+  /** Une fois la phrase dite : on la garde en « dernière phrase » et on repart sur un champ vide. */
+  function clearAfterRead(sig, said) {
+    if (seq.map(c => c.label).join('|') !== sig) return;      // de nouvelles cases ont été ajoutées pendant la lecture
+    $('lastphrase').textContent = 'Dernière phrase dite : ' + said;
+    $('lastphrase').classList.remove('hidden');
+    clearTimeout(iaTimer); clearTimeout(iaTimer2);
+    lastIASig = ''; strongSig = '';
+    eraseAll();
   }
 
   let actx = null;
