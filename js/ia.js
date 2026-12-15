@@ -59,28 +59,28 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
       system += '\n\nVoici des phrases réelles de cette personne, avec la suite de cases pointées et la phrase correcte (confirmée par un proche). Imite sa façon d\'écrire, ses raccourcis et ses habitudes :\n' +
         ex.map(e => `- ${e.labels.join(' ')}  →  ${e.phrase}`).join('\n');
     }
-    const body = {
-      model: 'claude-opus-5',
-      max_tokens: 400,
-      output_config: { effort: 'low' },
-      fallbacks: 'default',
-      system,
-      messages: [{ role: 'user', content: `Cases pointées (les mots entiers sont entre crochets) : ${seq}` }]
-    };
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const messages = [{ role: 'user', content: `Cases pointées (les mots entiers sont entre crochets) : ${seq}` }];
+    const call = (body, beta) => fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
+      headers: Object.assign({
         'Content-Type': 'application/json',
         'x-api-key': key,
         'anthropic-version': '2023-06-01',
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
         'anthropic-dangerous-direct-browser-access': 'true'
-      },
+      }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
       body: JSON.stringify(body)
     });
+    // 1re tentative : modèle le plus fort ; si l'API la refuse (réglage inconnu, modèle absent),
+    // 2e tentative toute simple avec un modèle courant : l'IA marche ainsi dans tous les cas.
+    let res = await call({ model: 'claude-opus-5', max_tokens: 400, output_config: { effort: 'low' }, fallbacks: 'default', system, messages }, true);
+    if (res.status === 400 || res.status === 404) {
+      res = await call({ model: 'claude-sonnet-5-5', max_tokens: 400, system, messages }, false);
+    }
     if (!res.ok) {
       let msg = `Erreur ${res.status}`;
-      try { const e = await res.json(); if (e.error && e.error.message) msg += ' : ' + e.error.message; } catch (_) { }
+      if (res.status === 401) msg += ' : clé API refusée (vérifiez qu\'elle est complète, sans espace)';
+      else if (res.status === 402 || res.status === 429) msg += ' : crédit épuisé ou trop de demandes';
+      try { const e = await res.json(); if (e.error && e.error.message) msg += ' — ' + e.error.message; } catch (_) { }
       throw new Error(msg);
     }
     const data = await res.json();
