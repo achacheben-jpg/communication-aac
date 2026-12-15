@@ -42,8 +42,39 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     return out.trim();
   }
 
+  function post(key, body, beta) {
+    return fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
+      body: JSON.stringify(body)
+    });
+  }
+  async function errText(res) {
+    let msg = `Erreur ${res.status}`;
+    if (res.status === 401) msg += ' : clé API refusée (vérifiez qu\'elle est complète, sans espace)';
+    else if (res.status === 402 || res.status === 429) msg += ' : crédit épuisé ou trop de demandes';
+    try { const e = await res.json(); if (e.error && e.error.message) msg += ' — ' + e.error.message; } catch (_) { }
+    return msg;
+  }
+  /** Vérifie la clé avec une toute petite demande. Renvoie { ok, message }. */
+  async function testKey(k) {
+    k = (k || getKey()).trim();
+    if (!k) return { ok: false, message: 'Aucune clé saisie.' };
+    try {
+      let res = await post(k, { model: 'claude-haiku-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Réponds : ok' }] }, false);
+      if (res.status === 400 || res.status === 404) res = await post(k, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Réponds : ok' }] }, false);
+      if (res.ok) return { ok: true, message: '✔ Clé valide : l\'IA répond.' };
+      return { ok: false, message: await errText(res) };
+    } catch (e) { return { ok: false, message: 'Pas de connexion à l\'IA (' + e.message + '). Vérifiez Internet.' }; }
+  }
+
   /** Reconstitution par l'IA. Renvoie { phrase, alternatives }. */
-  async function reconstruct(items) {
+  async function reconstruct(items, opt) {
     // Suite de cases déjà corrigée une fois → on connaît la réponse
     const known = window.Learn ? Learn.knownPhrase(items) : null;
     if (known) return { phrase: known, alternatives: [], fromMemory: true };
@@ -60,29 +91,18 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
         ex.map(e => `- ${e.labels.join(' ')}  →  ${e.phrase}`).join('\n');
     }
     const messages = [{ role: 'user', content: `Cases pointées (les mots entiers sont entre crochets) : ${seq}` }];
-    const call = (body, beta) => fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: Object.assign({
-        'Content-Type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
-      body: JSON.stringify(body)
-    });
-    // 1re tentative : modèle le plus fort ; si l'API la refuse (réglage inconnu, modèle absent),
-    // 2e tentative toute simple avec un modèle courant : l'IA marche ainsi dans tous les cas.
-    let res = await call({ model: 'claude-opus-5', max_tokens: 400, output_config: { effort: 'low' }, fallbacks: 'default', system, messages }, true);
-    if (res.status === 400 || res.status === 404) {
-      res = await call({ model: 'claude-sonnet-5-5', max_tokens: 400, system, messages }, false);
+    let res;
+    if (opt && opt.live) {
+      // En direct : modèle rapide, réponse en 1 à 2 secondes
+      res = await post(key, { model: 'claude-haiku-5-5', max_tokens: 300, system, messages }, false);
+      if (res.status === 400 || res.status === 404) res = await post(key, { model: 'claude-sonnet-5-5', max_tokens: 300, system, messages }, false);
+    } else {
+      // 1re tentative : modèle le plus fort ; si l'API la refuse (réglage inconnu, modèle absent),
+      // 2e tentative toute simple avec un modèle courant : l'IA marche ainsi dans tous les cas.
+      res = await post(key, { model: 'claude-opus-5', max_tokens: 400, output_config: { effort: 'low' }, fallbacks: 'default', system, messages }, true);
+      if (res.status === 400 || res.status === 404) res = await post(key, { model: 'claude-sonnet-5-5', max_tokens: 400, system, messages }, false);
     }
-    if (!res.ok) {
-      let msg = `Erreur ${res.status}`;
-      if (res.status === 401) msg += ' : clé API refusée (vérifiez qu\'elle est complète, sans espace)';
-      else if (res.status === 402 || res.status === 429) msg += ' : crédit épuisé ou trop de demandes';
-      try { const e = await res.json(); if (e.error && e.error.message) msg += ' — ' + e.error.message; } catch (_) { }
-      throw new Error(msg);
-    }
+    if (!res.ok) throw new Error(await errText(res));
     const data = await res.json();
     if (data.stop_reason === 'refusal') throw new Error("L'IA n'a pas pu répondre à cette demande.");
     const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
@@ -92,5 +112,5 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     return { phrase: String(obj.phrase || '').trim(), alternatives: Array.isArray(obj.alternatives) ? obj.alternatives.map(String) : [] };
   }
 
-  return { getKey, setKey, naive, reconstruct };
+  return { getKey, setKey, naive, reconstruct, testKey };
 })();

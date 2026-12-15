@@ -85,33 +85,36 @@
 
   // ── Qualité du calage : ressemblance entre l'image et le dessin attendu ──
   // frame = { data (RGBA), w, h } ; c = 4 coins en pixels de frame
+  let STRIDE = 1;   // 1 = précis ; 4 = rapide (recherche grossière)
   const hist = new Int32Array(256);
   function score(frame, c) {
     const m = quadCoefs(c), d = frame.data, fw = frame.w, fh = frame.h;
     hist.fill(0);
-    for (let s = 0; s < NS; s++) {
+    let outN = 0;
+    for (let s = 0; s < NS; s += STRIDE) {
       const k = SUB[s], u = UU[k], v = VV[k];
       const w = m[6] * u + m[7] * v + 1;
       const x = Math.round((m[0] * u + m[1] * v + m[2]) / w), y = Math.round((m[3] * u + m[4] * v + m[5]) / w);
-      if (x < 0 || y < 0 || x >= fw || y >= fh) { sM[s] = 0; sY[s] = 0; hist[0]++; continue; }
+      if (x < 0 || y < 0 || x >= fw || y >= fh) { sM[s] = 0; sY[s] = 0; hist[0]++; outN++; continue; }
       const o = (y * fw + x) * 4, r = d[o], g = d[o + 1], b = d[o + 2];
       const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
       sM[s] = mx; sY[s] = ((r + g) / 2 - b) / (mx + 1);
       hist[mx]++;
     }
     // On ignore les 35 % de points les plus sombres (pied, ombres fortes)
-    let acc = 0, thr = 0; const lim = NS * 0.35;
+    let acc = 0, thr = 0; const lim = (NS / STRIDE) * 0.35;
     for (; thr < 256; thr++) { acc += hist[thr]; if (acc > lim) break; }
     let n = 0, sa = 0, st = 0;
-    for (let s = 0; s < NS; s++) if (sM[s] > thr) { n++; sa += sY[s]; st += T[SUB[s]]; }
+    for (let s = 0; s < NS; s += STRIDE) if (sM[s] > thr) { n++; sa += sY[s]; st += T[SUB[s]]; }
     if (n < 50) return -1;
     const ma = sa / n, mt = st / n;
     let sat = 0, saa = 0, stt = 0;
-    for (let s = 0; s < NS; s++) if (sM[s] > thr) {
+    for (let s = 0; s < NS; s += STRIDE) if (sM[s] > thr) {
       const a = sY[s] - ma, t = T[SUB[s]] - mt;
       sat += a * t; saa += a * a; stt += t * t;
     }
-    return sat / Math.sqrt(saa * stt + 1e-9);
+    const outFrac = outN * STRIDE / NS;      // un tableau en partie hors de l'image ne doit pas gagner par défaut
+    return sat / Math.sqrt(saa * stt + 1e-9) * (outFrac > 0.03 ? Math.max(0, 1 - 2.5 * (outFrac - 0.03)) : 1);
   }
 
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -197,6 +200,69 @@
       const ext = (u, v) => f((u - yu0) / (yu1 - yu0), (v - yv0) / (yv1 - yv0));
       const r = refine(frame, [ext(0, 0), ext(1, 0), ext(1, 1), ext(0, 1)], [16, 8, 4, 2, 1], 3);
       if (!best || r.s > best.s) best = r;
+    }
+    return best;
+  }
+
+  // ── Recherche par essais : le dessin du tableau est posé à de nombreux endroits, tailles et angles ──
+  // Sert quand la recherche par taches de couleur échoue (tableau petit, vu de biais,
+  // parquet ou lumière qui ressemblent au jaune…).
+  const ASPECT = 1200 / 735;
+  function seedCorners(cx, cy, w, ang, quarter) {
+    let hw = w / 2, hh = w / ASPECT / 2;
+    if (quarter) { const t = hw; hw = hh; hh = t; }
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const P = (x, y) => ({ x: cx + x * ca - y * sa, y: cy + x * sa + y * ca });
+    return [P(-hw, -hh), P(hw, -hh), P(hw, hh), P(-hw, hh)];
+  }
+  /** Forme plausible : convexe, ni écrasée ni étirée (un tableau vu de biais reste proche de 1,6 : 1). */
+  function quadOK(c) {
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const wT = d(c[0], c[1]), wB = d(c[3], c[2]), hL = d(c[0], c[3]), hR = d(c[1], c[2]);
+    const w = (wT + wB) / 2, h = (hL + hR) / 2;
+    if (h < 8 || w < 8) return false;
+    const r = w / h;
+    if (r < 1.05 || r > 2.8) return false;
+    if (Math.max(wT, wB) / Math.max(1, Math.min(wT, wB)) > 2 || Math.max(hL, hR) / Math.max(1, Math.min(hL, hR)) > 2) return false;
+    let sign = 0;                                    // convexité
+    for (let i = 0; i < 4; i++) {
+      const a = c[i], b = c[(i + 1) % 4], e = c[(i + 2) % 4];
+      const cr = (b.x - a.x) * (e.y - b.y) - (b.y - a.y) * (e.x - b.x);
+      if (cr === 0) return false;
+      if (!sign) sign = Math.sign(cr); else if (Math.sign(cr) !== sign) return false;
+    }
+    return true;
+  }
+  function searchFind(frame) {
+    const fw = frame.w, fh = frame.h, big = Math.max(fw, fh);
+    const orient = [[0, 0], [-0.28, 0], [0.28, 0], [Math.PI, 0], [Math.PI / 2, 1], [-Math.PI / 2, 1]];
+    const seeds = [];
+    STRIDE = 4;                                   // essais grossiers : rapides
+    try {
+      for (const wf of [0.14, 0.2, 0.28, 0.4, 0.56, 0.78]) {
+        const w = wf * big, step = Math.max(6, 0.22 * w), cand = [];
+        for (let cy = step / 2; cy < fh; cy += step) for (let cx = step / 2; cx < fw; cx += step) {
+          for (const [ang, q] of orient) {
+            const c = seedCorners(cx, cy, w, ang, q);
+            cand.push({ c, s: score(frame, c), w });
+          }
+        }
+        cand.sort((a, b) => b.s - a.s);
+        const used = [];
+        for (const k of cand) {                   // les 4 meilleurs endroits de cette taille
+          if (used.length >= 3) break;
+          const cx = (k.c[0].x + k.c[2].x) / 2, cy = (k.c[0].y + k.c[2].y) / 2;
+          if (used.some(u => Math.hypot(u.x - cx, u.y - cy) < 0.5 * w)) continue;
+          used.push({ x: cx, y: cy }); seeds.push(k);
+        }
+      }
+    } finally { STRIDE = 1; }
+    seeds.sort((a, b) => b.s - a.s);
+    let best = null;
+    for (const k of seeds.slice(0, 10)) {            // on n'affine que les 10 meilleurs départs
+      const w = k.w;
+      const r = refine(frame, k.c, [w * 0.08, w * 0.04, w * 0.02, w * 0.01, 2, 1], 3);
+      if (quadOK(r.c) && (!best || r.s > best.s)) best = r;
     }
     return best;
   }
@@ -400,7 +466,10 @@
 
   // ── État du suivi ──
   let corners = null;        // coins en pixels de l'image d'analyse
+  let lastSearch = -1e9;
   let lostCount = 0, lowCount = 0, lastAuto = -1e9, frameNo = 0, lastScore = 0;
+  let goodCorners = null, goodFrame = -1e9;   // dernier bon calage, gardé quand le pied cache le tableau
+  const HOLD = 36;                            // images (~2 s) pendant lesquelles on garde le dernier bon calage
 
   /**
    * Traite une image. frame = { data, w, h }.
@@ -413,9 +482,16 @@
     if (!corners) {
       if (frameNo - lastAuto < 8) return { tracked: false, score: 0 };
       lastAuto = frameNo;
-      const a = autoFind(frame);
+      let a = autoFind(frame);
+      if (!a || a.s < 0.8) {         // recherche par taches de couleur insuffisante : essais multiples (plus lent, donc moins souvent)
+        if (frameNo - lastSearch >= 24) {
+          lastSearch = frameNo;
+          const b = searchFind(frame);
+          if (b && (!a || b.s > a.s)) a = b;
+        }
+      }
       if (!a || a.s < 0.6) return { tracked: false, score: a ? a.s : 0 };
-      corners = a.c;
+      corners = a.c; goodCorners = null;
     }
     let r = refine(frame, corners, [2, 1, 0.5], 2);
     if (r.s < 0.65) {
@@ -423,9 +499,12 @@
       if (r2.s > r.s) r = r2;
       lostCount = r.s < 0.6 ? lostCount + 1 : 0;
       if (lostCount > 12) {            // tableau perdu : on le recherche dans toute l'image
-        const a = autoFind(frame);
-        if (a && a.s > r.s) r = a;
-        lostCount = 0;
+        if (frameNo - goodFrame > HOLD) {
+          let a = autoFind(frame);
+          if (!a || a.s < 0.6) { const b = searchFind(frame); if (b && (!a || b.s > a.s)) a = b; }
+          if (a && a.s > r.s) r = a;
+          lostCount = 0;
+        }
       }
     } else lostCount = 0;
     // Le dessin du tableau se ressemble un peu quand on le retourne (haut ↔ bas).
@@ -442,12 +521,15 @@
       const a = autoFind(frame);
       if (a && a.s > r.s + 0.03) r = a;
     }
+    let held = false;
+    if (r.s >= 0.6) { goodCorners = r.c; goodFrame = frameNo; }
+    else if (goodCorners && frameNo - goodFrame <= HOLD) { r = { c: goodCorners, s: r.s }; held = true; }   // pied devant le tableau : on garde le dernier bon calage
     corners = r.c; lastScore = r.s;
     const norm = corners.map(p => ({ x: p.x / frame.w, y: p.y / frame.h }));
-    if (r.s < 0.6) return { tracked: false, score: r.s, corners: norm };
+    if (r.s < 0.6 && !held) return { tracked: false, score: r.s, corners: norm };
     const mask = footMask(frame, corners);
     const tip = findTip(mask);
-    const out = { tracked: true, score: r.s, corners: norm, mask, present: !!tip };
+    const out = { tracked: true, held, score: r.s, corners: norm, mask, present: !!tip };
     if (tip && foot) { tip.u += foot.du || 0; tip.v += foot.dv || 0; }
     if (tip) {
       out.tipU = tip.u; out.tipV = tip.v;                 // pointe réelle
@@ -461,7 +543,7 @@
   /** Coins donnés à la main (normalisés 0..1) pour une image de taille w×h. */
   function setCorners(c, w, h) {
     corners = c ? c.map(p => ({ x: p.x * w, y: p.y * h })) : null;
-    lostCount = 0;
+    goodCorners = null; lostCount = 0;
   }
   /**
    * L'utilisateur a touché le bout du pied en (u,v) sur cette image :
@@ -494,7 +576,7 @@
     const out = { ok: false, mask, present: !!tip };
     if (tip) {
       const du = u - tip.u, dv = v - tip.v;
-      if (Math.abs(du) < 0.15 && Math.abs(dv) < 0.15) {
+      if (Math.abs(du) < 0.07 && Math.abs(dv) < 0.07 && foot.l < 0.6) {      // le pied appris doit être nettement plus sombre que le blanc du tableau
         const cl = x => Math.max(-0.08, Math.min(0.08, x));
         foot.du = cl(du); foot.dv = cl(dv); out.ok = true;
       }
@@ -505,7 +587,7 @@
   function setFoot(f) { foot = (f && isFinite(f.l) && isFinite(f.y) && isFinite(f.g)) ? { l: +f.l, y: +f.y, g: +f.g, du: +f.du || 0, dv: +f.dv || 0 } : null; }
   function getFoot() { return foot ? Object.assign({}, foot) : null; }
 
-  function reset() { corners = null; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
+  function reset() { corners = null; goodCorners = null; lastSearch = -1e9; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
 
   // ── Partie navigateur : lecture de l'image vidéo ──
   let canvas = null, ctx = null;
@@ -528,7 +610,7 @@
 
   const api = {
     W, H, ML, MR, MT, MB, UU, VV,
-    squareToQuad, quadToSquare, score, refine, autoFind, footMask, findTip,
+    squareToQuad, quadToSquare, score, refine, autoFind, searchFind, footMask, findTip,
     process, analyze, aimPoint, setCorners, setCornersFor, reset,
     learnFoot, learnFootFor, setFoot, getFoot,
     getScore: () => lastScore

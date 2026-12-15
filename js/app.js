@@ -158,7 +158,25 @@ window.App = (function () {
     requestAnimationFrame(resizeOverlay);
   });
 
+  // ═════════ Caméra agrandie ═════════
+  let big = false;
+  function sizeBigBox() {
+    const box = $('cambox');
+    if (!big) { box.style.width = ''; box.style.height = ''; return; }
+    const r = (video.videoWidth || 16) / (video.videoHeight || 9);
+    const w = Math.min(window.innerWidth, window.innerHeight * r);
+    box.style.width = w + 'px'; box.style.height = (w / r) + 'px';
+  }
+  function toggleBig(on) {
+    big = on === undefined ? !big : on;
+    document.body.classList.toggle('bigcam', big);
+    $('btn-zoom').textContent = big ? '✕' : '⤢';
+    sizeBigBox();
+    requestAnimationFrame(resizeOverlay);
+  }
+
   function resizeOverlay() {
+    sizeBigBox();
     const box = $('cambox');
     overlay.width = box.clientWidth * (window.devicePixelRatio || 1);
     overlay.height = box.clientHeight * (window.devicePixelRatio || 1);
@@ -171,6 +189,7 @@ window.App = (function () {
   // ═════════ Calibration ═════════
   function startCalibration() {
     if (picking) endFootPick(false);
+    toggleBig(false);
     calibrating = true;
     running = false;
     if (!corners) corners = [{ x: 0.15, y: 0.15 }, { x: 0.85, y: 0.15 }, { x: 0.85, y: 0.85 }, { x: 0.15, y: 0.85 }];
@@ -246,7 +265,7 @@ window.App = (function () {
   }
   function footTap(e) {
     if (!picking || !corners) return;
-    if (e.target.closest && e.target.closest('#footcmds')) return;
+    if (e.target.closest && e.target.closest('#footcmds, #btn-zoom')) return;
     const box = $('cambox').getBoundingClientRect();
     const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
     if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { toast('Touchez le bout du pied, sur le tableau.', true); return; }
@@ -439,21 +458,28 @@ window.App = (function () {
     });
     el.scrollLeft = el.scrollWidth;
     $('phrase').textContent = phrase || IA.naive(seq) || '…';
+    $('hud-phrase').textContent = $('phrase').textContent;
     $('phrase').classList.toggle('raw', !phrase);
   }
 
+  // Reconstitution en direct : une première lecture rapide moins d'une seconde après chaque case,
+  // puis une lecture plus soignée quand l'écriture marque une pause.
+  let iaTimer2 = null;
   function scheduleIA() {
-    clearTimeout(iaTimer);
+    clearTimeout(iaTimer); clearTimeout(iaTimer2);
     if (!S.autoIA || !IA.getKey() || !seq.length) return;
-    iaTimer = setTimeout(() => runIA(), 2500);
+    iaTimer = setTimeout(() => runIA(true), 700);
+    iaTimer2 = setTimeout(() => runIA(false), 3500);
   }
 
-  async function runIA() {
+  async function runIA(live) {
     if (!seq.length) return;
     const btn = $('btn-ia');
-    btn.disabled = true; btn.textContent = '… IA en cours';
+    const sig = seq.map(c => c.label).join('|');
+    if (!live) { btn.disabled = true; btn.textContent = '… IA en cours'; }
     try {
-      const r = await IA.reconstruct(seq.slice());
+      const r = await IA.reconstruct(seq.slice(), { live: !!live });
+      if (sig !== seq.map(c => c.label).join('|')) return;     // d'autres cases ont été ajoutées entre-temps
       phrase = r.phrase;
       if (r.fromMemory) setStatus('Phrase reconnue grâce à une correction précédente.');
       $('phrase').textContent = phrase;
@@ -469,7 +495,7 @@ window.App = (function () {
     } catch (e) {
       setStatus(e.message, true);
     } finally {
-      btn.disabled = false; btn.textContent = '✨ Reconstituer';
+      if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
   }
 
@@ -520,6 +546,7 @@ window.App = (function () {
     const bar = $('hoverbar');
     if (!cell) { el.textContent = tracked ? 'Pied hors du tableau' : 'Tableau non repéré'; bar.style.width = '0%'; }
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
+    if (big) { $('hud-hover').textContent = el.textContent; $('hud-barfill').style.width = bar.style.width; }
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -605,10 +632,16 @@ window.App = (function () {
     $('s-mask').checked = S.showMask;
     $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-non').checked = S.nonErases;
     $('s-key').value = IA.getKey();
+    renderKeyState();
     renderLearnStats();
     renderFootState();
     listCameras();
     $('settings').classList.remove('hidden');
+  }
+  function renderKeyState() {
+    const k = IA.getKey(), st = $('s-key-state');
+    st.className = 'hint';
+    st.textContent = k ? `Clé enregistrée sur cet appareil (…${k.slice(-4)}). Touchez « Enregistrer et tester » pour la vérifier.` : 'Aucune clé enregistrée : la reconstitution des phrases est désactivée.';
   }
   function renderLearnStats() {
     const st = Learn.stats();
@@ -626,7 +659,14 @@ window.App = (function () {
     $('s-announce').onchange = e => { S.announce = e.target.checked; saveSettings(); };
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
-    $('s-key').onchange = e => IA.setKey(e.target.value.trim());
+    $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
+    $('s-key-test').onclick = async () => {
+      const k = $('s-key').value.trim();
+      IA.setKey(k);
+      const st = $('s-key-state'); st.className = 'hint'; st.textContent = 'Vérification…';
+      const r = await IA.testKey(k);
+      st.textContent = r.message; st.className = 'hint ' + (r.ok ? 'ok' : 'bad');
+    };
     $('s-file').onchange = e => { if (e.target.files[0]) useVideoFile(e.target.files[0]); };
     $('s-camera').onclick = () => { startCamera(); closeSettings(); };
     $('s-cam').onchange = e => {
@@ -660,6 +700,8 @@ window.App = (function () {
     initHandles();
     bindSettings();
     $('btn-calib').onclick = startCalibration;
+    $('btn-zoom').onclick = () => toggleBig();
+    new MutationObserver(() => { $('hud-phrase').textContent = $('phrase').textContent; }).observe($('phrase'), { childList: true, characterData: true, subtree: true });
     $('btn-cam').onclick = () => { unlockAudio(); nextCamera(); };
     $('btn-ref').onclick = () => { unlockAudio(); findBoard(); };
     $('btn-ok').onclick = validateCalibration;
@@ -670,7 +712,7 @@ window.App = (function () {
     $('cambox').addEventListener('pointerdown', footTap);
     $('btn-settings').onclick = openSettings;
     $('btn-close').onclick = closeSettings;
-    $('btn-ia').onclick = () => { unlockAudio(); runIA(); };
+    $('btn-ia').onclick = () => { unlockAudio(); runIA(false); };
     $('btn-read').onclick = readAloud;
     $('btn-fix').onclick = correctPhrase;
     $('btn-erase').onclick = eraseLast;

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=14">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
 
@@ -28,6 +28,8 @@
     <video id="video" autoplay muted playsinline></video>
     <canvas id="overlay"></canvas>
     <div id="toast" class="hidden"></div>
+    <button id="btn-zoom" class="camtool" aria-label="Agrandir la caméra">⤢</button>
+    <div id="hud"><div id="hud-hover">—</div><div id="hud-bar"><div id="hud-barfill"></div></div><div id="hud-phrase"></div></div>
     <div id="footcmds" class="hidden">
       <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
       <button id="btn-foot-cancel" class="btn">Annuler</button>
@@ -85,7 +87,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 14</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 16</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
@@ -99,9 +101,11 @@
 
       <h3>Voix et IA</h3>
       <label class="chk"><input id="s-announce" type="checkbox"> Dire chaque case à voix haute</label>
-      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer automatiquement la phrase</label>
+      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer la phrase en direct (après chaque case)</label>
       <label>Clé API Anthropic (reste sur ce téléphone)
         <input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+      <button id="s-key-test" class="btn primary">💾 Enregistrer et tester la clé</button>
+      <p id="s-key-state" class="hint"></p>
 
       <h3>Apprentissage</h3>
       <p id="s-learn" class="hint"></p>
@@ -123,12 +127,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=14"></script>
-  <script src="js/vision.js?v=14"></script>
-  <script src="js/dwell.js?v=14"></script>
-  <script src="js/learn.js?v=14"></script>
-  <script src="js/ia.js?v=14"></script>
-  <script src="js/app.js?v=14"></script>
+  <script src="js/board.js?v=16"></script>
+  <script src="js/vision.js?v=16"></script>
+  <script src="js/dwell.js?v=16"></script>
+  <script src="js/learn.js?v=16"></script>
+  <script src="js/ia.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>
