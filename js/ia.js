@@ -75,9 +75,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
 
   /** Reconstitution par l'IA. Renvoie { phrase, alternatives }. */
   async function reconstruct(items, opt) {
-    // Suite de cases déjà corrigée une fois → on connaît la réponse
-    const known = window.Learn ? Learn.knownPhrase(items) : null;
-    if (known) return { phrase: known, alternatives: [], fromMemory: true };
+    // L'IA est TOUJOURS appelée (jamais de raccourci) ; les phrases déjà corrigées ou reconstituées lui servent d'exemples.
     const key = getKey();
     if (!key) throw new Error('Aucune clé API. Ouvrez les réglages pour la saisir.');
     const fmt = list => list.map(it => (it.kind === 'sound' || it.kind === 'digit') ? it.value : `[${it.value}]`).join(' ');

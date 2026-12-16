@@ -522,7 +522,10 @@ window.App = (function () {
   let iaTimer2 = null, lastIASig = '', strongSig = '';
   function startIA() {
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
-    if (!S.autoIA || !IA.getKey() || !seq.length) return;
+    if (!seq.length) return;
+    if (!S.autoIA) return;
+    lastIASig = seq.map(c => c.label).join('|');
+    if (!IA.getKey()) { setStatus('Aucune clé API : la phrase ne peut pas être reconstituée ni lue. Ouvrez ⚙ pour saisir la clé.', true); return; }
     lastIASig = seq.map(c => c.label).join('|');
     runIA(true);          // réponse rapide, lue tout de suite (le bouton « Reconstituer » garde la lecture soignée)
   }
@@ -549,7 +552,10 @@ window.App = (function () {
     const sig = seq.map(c => c.label).join('|');
     if (!live) { btn.disabled = true; btn.textContent = '… IA en cours'; }
     try {
-      const r = await IA.reconstruct(seq.slice(), { live: !!live });
+      if (live) hudPhrase('Reconstitution par l\'IA…', true);
+      let r;
+      try { r = await IA.reconstruct(seq.slice(), { live: !!live }); }
+      catch (e1) { await new Promise(res => setTimeout(res, 800)); r = await IA.reconstruct(seq.slice(), { live: !!live }); }     // un 2e essai avant d'abandonner
       if (sig !== seq.map(c => c.label).join('|')) return;     // d'autres cases ont été ajoutées entre-temps
       phrase = r.phrase;
       if (S.autoRead && phrase) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }     // lecture à voix haute tout de suite, puis champ vide
@@ -567,8 +573,7 @@ window.App = (function () {
       });
     } catch (e) {
       setStatus(e.message, true);
-      // La lecture soignée a échoué : on lit au moins la lecture rapide si elle est déjà affichée
-      if (S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }
+      hudPhrase(IA.naive(seq), true);     // l'IA n'a pas répondu : on ne lit rien (jamais la suite de cases brute)
     } finally {
       if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
