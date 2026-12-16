@@ -347,8 +347,9 @@ window.App = (function () {
   }
   function renderFootState() {
     $('s-foot').textContent = Vision.getFoot()
-      ? 'Un pied a été montré : la détection utilise sa couleur.'
-      : 'Aucun pied montré : détection automatique (chaussette sombre).';
+      ? 'Un pied a été montré à la main : la détection utilise sa couleur.'
+      : Vision.footIsAuto() ? 'Pied appris automatiquement : la pointe est le point le plus haut du pied.'
+      : 'Aucun pied montré : il est appris tout seul dès qu\'il apparaît (pointe = point le plus haut).';
   }
 
   /** Relance la recherche automatique du tableau dans l'image. */

@@ -529,6 +529,7 @@
     if (r.s < 0.6 && !held) return { tracked: false, score: r.s, corners: norm };
     const mask = footMask(frame, corners);
     const tip = findTip(mask);
+    if (autoOn && !held) autoLearnFoot(frame, mask, tip);
     const out = { tracked: true, held, score: r.s, corners: norm, mask, present: !!tip };
     if (tip && foot) { tip.u += foot.du || 0; tip.v += foot.dv || 0; }
     if (tip) {
@@ -539,6 +540,36 @@
     }
     return out;
   }
+
+  // ── Apprentissage automatique du pied ──
+  // Dès qu'un pied apparaît de façon stable dans le tableau (règle générale « zone sombre »), on apprend sa
+  // couleur sur place. La pointe est toujours le point le plus haut du pied, sans rien toucher.
+  // On ne garde ce modèle que s'il retrouve à peu près la même zone que la règle générale.
+  let autoOn = true, autoStreak = 0, autoPrev = null, autoCool = 0;
+  const autoMask = new Uint8Array(N);
+  function autoLearnFoot(frame, mask, tip) {
+    if (foot) return;                                   // pied déjà connu (montré à la main ou appris)
+    if (autoCool > 0) { autoCool--; return; }
+    if (!tip || tip.area < 60) { autoStreak = 0; autoPrev = null; return; }
+    if (autoPrev && Math.abs(tip.u - autoPrev.u) < 0.04 && Math.abs(tip.v - autoPrev.v) < 0.04) autoStreak++; else autoStreak = 0;
+    autoPrev = { u: tip.u, v: tip.v };
+    if (autoStreak < 6) return;
+    autoStreak = 0;
+    autoMask.set(mask);                                 // zone vue par la règle générale
+    let a0 = 0; for (let k = 0; k < N; k++) a0 += autoMask[k];
+    const res = learnFoot(frame, tip.u, tip.v);
+    let ok = false;
+    if (res && res.ok) {
+      const m = footMask(frame, corners);               // zone vue avec la couleur apprise
+      let inter = 0, uni = 0, a1 = 0;
+      for (let k = 0; k < N; k++) { const x = autoMask[k], y = m[k]; if (x & y) inter++; if (x | y) uni++; a1 += y; }
+      ok = uni > 0 && inter / uni > 0.45 && a1 > 0.5 * a0 && a1 < 2.5 * a0;
+    }
+    if (ok) { foot.du = 0; foot.dv = 0; foot.auto = true; }     // le décalage reste nul : la pointe = le sommet du pied
+    else { foot = null; autoCool = 30; }
+  }
+  function setAuto(on) { autoOn = !!on; }
+  function footIsAuto() { return !!(foot && foot.auto); }
 
   /** Coins donnés à la main (normalisés 0..1) pour une image de taille w×h. */
   function setCorners(c, w, h) {
@@ -584,10 +615,10 @@
     }
     return out;
   }
-  function setFoot(f) { foot = (f && isFinite(f.l) && isFinite(f.y) && isFinite(f.g)) ? { l: +f.l, y: +f.y, g: +f.g, du: +f.du || 0, dv: +f.dv || 0 } : null; }
-  function getFoot() { return foot ? Object.assign({}, foot) : null; }
+  function setFoot(f) { autoStreak = 0; autoPrev = null; foot = (f && isFinite(f.l) && isFinite(f.y) && isFinite(f.g)) ? { l: +f.l, y: +f.y, g: +f.g, du: +f.du || 0, dv: +f.dv || 0 } : null; }
+  function getFoot() { return foot && !foot.auto ? Object.assign({}, foot) : null; }      // le pied appris automatiquement n'est jamais enregistré
 
-  function reset() { corners = null; goodCorners = null; lastSearch = -1e9; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
+  function reset() { if (foot && foot.auto) foot = null; autoStreak = 0; autoPrev = null; corners = null; goodCorners = null; lastSearch = -1e9; lostCount = 0; lowCount = 0; lastAuto = -1e9; bgInit = false; }
 
   // ── Partie navigateur : lecture de l'image vidéo ──
   let canvas = null, ctx = null;
@@ -612,7 +643,7 @@
     W, H, ML, MR, MT, MB, UU, VV,
     squareToQuad, quadToSquare, score, refine, autoFind, searchFind, footMask, findTip,
     process, analyze, aimPoint, setCorners, setCornersFor, reset,
-    learnFoot, learnFootFor, setFoot, getFoot,
+    learnFoot, learnFootFor, setFoot, getFoot, setAuto, footIsAuto,
     getScore: () => lastScore
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
