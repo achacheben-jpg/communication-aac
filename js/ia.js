@@ -91,11 +91,14 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
         ex.map(e => `- ${e.labels.join(' ')}  →  ${e.phrase}`).join('\n');
     }
     const messages = [{ role: 'user', content: `Cases pointées (les mots entiers sont entre crochets) : ${seq}` }];
+    // Mode rapide : seulement la phrase (pas d'alternatives), consigne mise en cache côté IA pour répondre plus vite
+    if (opt && opt.live) system += '\n\nMODE RAPIDE : réponds au plus court, sans alternative : {"phrase": "..."}';
+    const sys = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }];
     let res;
     if (opt && opt.live) {
       // En direct : modèle rapide, réponse en 1 à 2 secondes
-      res = await post(key, { model: 'claude-haiku-5-5', max_tokens: 300, system, messages }, false);
-      if (res.status === 400 || res.status === 404) res = await post(key, { model: 'claude-sonnet-5-5', max_tokens: 300, system, messages }, false);
+      res = await post(key, { model: 'claude-haiku-5-5', max_tokens: 120, system: sys, messages }, false);
+      if (res.status === 400 || res.status === 404) res = await post(key, { model: 'claude-sonnet-5-5', max_tokens: 120, system, messages }, false);
     } else {
       // 1re tentative : modèle le plus fort ; si l'API la refuse (réglage inconnu, modèle absent),
       // 2e tentative toute simple avec un modèle courant : l'IA marche ainsi dans tous les cas.
@@ -109,7 +112,9 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     const m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Réponse IA inattendue.');
     const obj = JSON.parse(m[0]);
-    return { phrase: String(obj.phrase || '').trim(), alternatives: Array.isArray(obj.alternatives) ? obj.alternatives.map(String) : [] };
+    const phrase = String(obj.phrase || '').trim();
+    if (window.Learn && phrase) Learn.remember(items, phrase);        // on garde toutes les phrases reconstituées
+    return { phrase, alternatives: Array.isArray(obj.alternatives) ? obj.alternatives.map(String) : [] };
   }
 
   return { getKey, setKey, naive, reconstruct, testKey };

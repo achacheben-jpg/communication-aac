@@ -13,7 +13,8 @@ window.App = (function () {
     announce: true,      // dire chaque case à voix haute
     autoIA: true,        // reconstitution automatique
     autoRead: true,      // lire la phrase à voix haute dès qu'elle est reconstituée
-    nonErases: true      // "non" efface la dernière case
+    nonErases: true,     // "non" efface la dernière case
+    simple: true         // écran simple : la caméra seule, tout s'affiche dessus
   };
   let S = Object.assign({}, DEFAULTS);
   try { Object.assign(S, JSON.parse(localStorage.getItem('aac_settings2') || '{}')); } catch (e) { }
@@ -92,10 +93,40 @@ window.App = (function () {
         } catch (e) { }
       }
       if (!black) return;
-      if (deviceId && !simple) { startCamera(deviceId, true); return; }     // 2e essai : réglages d'image les plus simples
+      if (!simple) { startCamera(deviceId, true); return; }     // 2e essai automatique : réglages d'image les plus simples
       setStatus('Cette caméra ne donne pas d’image (écran noir). Elle est peut-être utilisée par une autre application, ou ce n’est pas une vraie caméra (infrarouge). Touchez 🔄 pour essayer la suivante.', true);
     }, 2500);
   }
+
+  /** Surveillance de la caméra : si l'image se fige ou reste noire, on relance la caméra toute seule
+   *  (avant, il fallait toucher 🔄 une ou deux fois). */
+  const wd = { ct: -1, stalls: 0, black: 0, restarts: 0, last: 0 };
+  setInterval(() => {
+    if (usingFile || !stream || document.hidden || picking || switching) return;
+    const track = stream.getVideoTracks()[0];
+    let bad = !track || track.readyState === 'ended';
+    if (!bad) {
+      if (video.currentTime === wd.ct) wd.stalls++; else wd.stalls = 0;
+      wd.ct = video.currentTime;
+      if (video.readyState >= 2 && video.videoWidth) {
+        try {
+          const c = wd.cv || (wd.cv = document.createElement('canvas')); c.width = 32; c.height = 24;
+          const x = c.getContext('2d'); x.drawImage(video, 0, 0, 32, 24);
+          const d = x.getImageData(0, 0, 32, 24).data; let sum = 0;
+          for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+          if (sum / (d.length / 4 * 3) < 2) wd.black++; else wd.black = 0;
+        } catch (e) { }
+      } else wd.black++;
+      if (wd.stalls >= 2 || wd.black >= 2) bad = true;
+      if (!bad && wd.stalls === 0 && wd.black === 0) wd.restarts = 0;
+    }
+    if (bad && Date.now() - wd.last > 4000 && wd.restarts < 4) {
+      wd.restarts++; wd.last = Date.now(); wd.stalls = 0; wd.black = 0;
+      setStatus('Image de la caméra perdue : je relance la caméra…', true);
+      startCamera(undefined, wd.restarts >= 2);
+    }
+  }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { wd.stalls = 0; wd.black = 0; wd.last = 0; } });
 
   /** Passe à la caméra suivante de la liste (bouton 🔄). */
   let switching = false;
@@ -162,7 +193,7 @@ window.App = (function () {
   // ═════════ Zoom sur le tableau ═════════
   // L'image est agrandie pour que le tableau remplisse la zone caméra, et suit le tableau s'il bouge.
   let zoomOn = false, zs = 1, ztx = 0, zty = 0, zoomRes = 1, zTarget = { s: 1, x: 0, y: 0 };
-  try { zoomOn = localStorage.getItem('aac_zoom') === '1'; } catch (e) { }
+  try { zoomOn = localStorage.getItem('aac_zoom') !== '0'; } catch (e) { }     // zoom automatique par défaut
   function updateZoomButton() { $('btn-zoom').classList.toggle('on', zoomOn); $('btn-zoom').setAttribute('aria-pressed', zoomOn); }
   function toggleZoom() {
     zoomOn = !zoomOn;
@@ -479,6 +510,11 @@ window.App = (function () {
     el.scrollLeft = el.scrollWidth;
     $('phrase').textContent = phrase || IA.naive(seq) || '…';
     $('phrase').classList.toggle('raw', !phrase);
+    // Écran simple : « ce qu'il montre », puis la phrase reconstituée
+    const hs = $('hud-seq'); hs.innerHTML = '';
+    seq.forEach(c => { const chip = document.createElement('span'); chip.className = 'chip ' + c.kind; chip.textContent = c.label; hs.appendChild(chip); });
+    hs.scrollLeft = hs.scrollWidth;
+    hudPhrase(phrase || IA.naive(seq), !phrase);
   }
 
   // Reconstitution : elle se lance dès que le pied sort du tableau (lecture rapide, puis lecture soignée).
@@ -488,8 +524,7 @@ window.App = (function () {
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
     if (!S.autoIA || !IA.getKey() || !seq.length) return;
     lastIASig = seq.map(c => c.label).join('|');
-    runIA(true);
-    runIA(false);
+    runIA(true);          // réponse rapide, lue tout de suite (le bouton « Reconstituer » garde la lecture soignée)
   }
   function scheduleIA() {
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
@@ -502,7 +537,7 @@ window.App = (function () {
     if (present) { footSeen = true; footAbsentSince = 0; return; }
     if (!tracked) return;
     if (!footAbsentSince) { footAbsentSince = t; return; }
-    if (footSeen && t - footAbsentSince > 500) {
+    if (footSeen && t - footAbsentSince > 350) {
       footSeen = false;
       if (seq.length && seq.map(c => c.label).join('|') !== lastIASig) startIA();
     }
@@ -516,13 +551,12 @@ window.App = (function () {
     try {
       const r = await IA.reconstruct(seq.slice(), { live: !!live });
       if (sig !== seq.map(c => c.label).join('|')) return;     // d'autres cases ont été ajoutées entre-temps
-      if (live && strongSig === sig) return;                   // la lecture soignée est déjà arrivée
-      if (!live) strongSig = sig;
       phrase = r.phrase;
-      if (!live && S.autoRead && phrase) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }     // lecture à voix haute, puis champ vide
+      if (S.autoRead && phrase) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }     // lecture à voix haute tout de suite, puis champ vide
       if (r.fromMemory) setStatus('Phrase reconnue grâce à une correction précédente.');
       $('phrase').textContent = phrase;
       $('phrase').classList.remove('raw');
+      hudPhrase(phrase, false);
       const alts = $('alts');
       alts.innerHTML = '';
       r.alternatives.forEach(a => {
@@ -534,7 +568,7 @@ window.App = (function () {
     } catch (e) {
       setStatus(e.message, true);
       // La lecture soignée a échoué : on lit au moins la lecture rapide si elle est déjà affichée
-      if (!live && S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }
+      if (S.autoRead && phrase && sig === seq.map(c => c.label).join('|')) { const said = phrase; speak(said, () => clearAfterRead(sig, said)); }
     } finally {
       if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
@@ -546,6 +580,13 @@ window.App = (function () {
     if (txt) speak(txt);
   }
 
+  let voiceFr = null;
+  function frVoice() {
+    if (!voiceFr && 'speechSynthesis' in window) voiceFr = speechSynthesis.getVoices().find(v => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('fr')) || null;
+    return voiceFr;
+  }
+  if ('speechSynthesis' in window) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => { voiceFr = null; frVoice(); }; }
+
   /** Dit le texte à voix haute. `done` est appelé quand la lecture est finie (ou, au pire, après un délai). */
   function speak(text, done) {
     let finished = false, tm = null;
@@ -554,8 +595,8 @@ window.App = (function () {
     if (!('speechSynthesis' in window)) { if (done) setTimeout(fin, 1500); return; }
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'fr-FR'; u.rate = 0.95;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('fr'));
+    u.lang = 'fr-FR'; u.rate = 1.05;
+    const v = frVoice();
     if (v) u.voice = v;
     u.onend = fin; u.onerror = fin;
     speechSynthesis.speak(u);
@@ -566,17 +607,22 @@ window.App = (function () {
     if (seq.map(c => c.label).join('|') !== sig) return;      // de nouvelles cases ont été ajoutées pendant la lecture
     $('lastphrase').textContent = 'Dernière phrase dite : ' + said;
     $('lastphrase').classList.remove('hidden');
+    $('hud-last').textContent = 'Dernière phrase dite : ' + said;
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
     lastIASig = ''; strongSig = '';
     eraseAll();
   }
 
   let actx = null;
+  let warmed = false;
   function unlockAudio() {
     try {
       if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
       if (actx.state === 'suspended') actx.resume();
-      if ('speechSynthesis' in window) speechSynthesis.getVoices();
+      if ('speechSynthesis' in window) {
+        speechSynthesis.getVoices();
+        if (!warmed) { warmed = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }     // réveille la voix : la 1re phrase part sans délai
+      }
     } catch (e) { }
   }
   function beep(freq) {
@@ -595,13 +641,18 @@ window.App = (function () {
     const el = $('status');
     el.textContent = msg;
     el.classList.toggle('err', !!isError);
+    $('hud-status').textContent = msg;
+    $('hud-status').classList.toggle('err', !!isError);
   }
+  function hudPhrase(txt, raw) { $('hud-phrase').textContent = txt || ''; $('hud-phrase').classList.toggle('raw', !!raw); }
 
   function showHover(cell, progress, tracked) {
     const el = $('hover');
     const bar = $('hoverbar');
     if (!cell) { el.textContent = tracked ? 'Pied hors du tableau' : 'Tableau non repéré'; bar.style.width = '0%'; }
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
+    $('hud-hover-t').textContent = cell ? cell.label : (tracked ? '' : 'Tableau non repéré');
+    $('hud-hover-bar').style.width = cell ? Math.round(progress * 100) + '%' : '0%';
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -686,8 +737,9 @@ window.App = (function () {
     $('s-aim').value = S.aim; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %';
     $('s-mask').checked = S.showMask;
     $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases;
+    $('s-simple').checked = S.simple; $('s-zoom').checked = zoomOn;
     $('s-key').value = IA.getKey();
-    renderKeyState();
+    renderKeyState(); renderHistory();
     renderLearnStats();
     renderFootState();
     listCameras();
@@ -706,10 +758,32 @@ window.App = (function () {
       (o.n >= 3 ? `Décalage appris : ${(o.u * 100).toFixed(1)} % en largeur, ${(o.v * 100).toFixed(1)} % en hauteur.`
         : `Décalage automatique actif à partir de 3 cases corrigées (${o.n}/3).`);
   }
+  /** Liste des dernières phrases reconstituées (avec les cases pointées) : on peut corriger une phrase. */
+  function renderHistory() {
+    const box = $('s-history'); box.innerHTML = '';
+    Learn.recent(15).forEach(h => {
+      const d = document.createElement('div'); d.className = 'h';
+      const s = document.createElement('span'); s.textContent = h.phrase + '  (' + h.labels.join(' ') + ')';
+      const b = document.createElement('button'); b.className = 'btn small'; b.textContent = '✏️ Corriger';
+      b.onclick = () => {
+        const np = prompt('Bonne phrase pour : ' + h.labels.join(' '), h.phrase);
+        if (np && np.trim()) { Learn.addExample(h.labels.map(l => ({ label: l })), np.trim()); renderHistory(); renderLearnStats(); }
+      };
+      d.appendChild(s); d.appendChild(b); box.appendChild(d);
+    });
+  }
+  function applySimple() {
+    document.body.classList.toggle('simple', !!S.simple);
+    requestAnimationFrame(() => { resizeOverlay(); });
+  }
   function closeSettings() { $('settings').classList.add('hidden'); }
   function bindSettings() {
     $('s-dwell').oninput = e => { S.dwell = +e.target.value; dwell.cfg.dwell = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s'; saveSettings(); };
     $('s-aim').oninput = e => { S.aim = +e.target.value; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %'; saveSettings(); };
+    $('s-simple').onchange = e => { S.simple = e.target.checked; saveSettings(); applySimple(); };
+    $('s-zoom').onchange = e => { if (e.target.checked !== zoomOn) toggleZoom(); };
+    $('s-calib2').onclick = () => { closeSettings(); startCalibration(); };
+    $('s-foot2').onclick = () => { closeSettings(); unlockAudio(); startFootPick(); };
     $('s-mask').onchange = e => { S.showMask = e.target.checked; saveSettings(); };
     $('s-announce').onchange = e => { S.announce = e.target.checked; saveSettings(); };
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
@@ -793,6 +867,10 @@ window.App = (function () {
     $('btn-foot-cancel').onclick = () => endFootPick(false);
     $('cambox').addEventListener('pointerdown', footTap);
     $('btn-settings').onclick = openSettings;
+    $('fab-settings').onclick = openSettings;
+    $('fab-cam').onclick = () => { unlockAudio(); nextCamera(); };
+    document.addEventListener('pointerdown', unlockAudio, { once: true });     // la voix est débloquée dès le premier toucher
+    applySimple();
     $('btn-close').onclick = closeSettings;
     $('btn-ia').onclick = () => { unlockAudio(); runIA(false); };
     $('btn-read').onclick = readAloud;

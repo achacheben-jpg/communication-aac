@@ -10,7 +10,7 @@
 window.Learn = (function () {
 
   const KEY = 'aac_learn';
-  let data = { examples: [], cellFixes: [] };
+  let data = { examples: [], cellFixes: [], history: [] };
   try { Object.assign(data, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { } }
 
@@ -27,15 +27,35 @@ window.Learn = (function () {
     if (data.examples.length > 300) data.examples.shift();
     save();
   }
-  /** Phrase déjà connue pour exactement cette suite de cases (ou null). */
+  // ── 1 bis. Historique : TOUTES les phrases reconstituées par l'IA, avec les cases pointées ──
+  function remember(items, phrase) {
+    phrase = (phrase || '').trim();
+    if (!items.length || !phrase) return;
+    const key = seqKey(items);
+    if (data.examples.some(e => e.key === key)) return;          // une correction à la main prime
+    const h = data.history.find(x => x.key === key);
+    if (h) { if (h.phrase === phrase) h.n = (h.n || 1) + 1; else { h.phrase = phrase; h.n = 1; } h.at = Date.now(); }
+    else data.history.push({ key, labels: items.map(it => it.label), phrase, n: 1, at: Date.now() });
+    if (data.history.length > 500) data.history.shift();
+    save();
+  }
+  function recent(max) { return data.history.slice(-(max || 20)).reverse(); }
+  /** Phrase déjà connue pour exactement cette suite de cases (ou null).
+   *  Correction à la main : toujours. Phrase de l'IA : seulement si elle est sortie 2 fois à l'identique. */
   function knownPhrase(items) {
     const key = seqKey(items);
     const e = data.examples.find(x => x.key === key);
-    return e ? e.phrase : null;
+    if (e) return e.phrase;
+    const h = data.history.find(x => x.key === key);
+    return h && h.n >= 2 ? h.phrase : null;
   }
-  /** Exemples récents pour l'IA (les plus récents en dernier). */
+  /** Exemples pour l'IA : corrections d'abord, puis les phrases récentes de l'historique. */
   function examplesForIA(max) {
-    return data.examples.slice(-(max || 40)).map(e => ({ labels: e.labels, phrase: e.phrase }));
+    max = max || 40;
+    const fixed = data.examples.slice(-max).map(e => ({ labels: e.labels, phrase: e.phrase }));
+    const keys = new Set(data.examples.map(e => e.key));
+    const hist = data.history.filter(h => !keys.has(h.key)).slice(-Math.max(0, max - fixed.length)).map(h => ({ labels: h.labels, phrase: h.phrase }));
+    return hist.concat(fixed);
   }
 
   // ── 2. Cases corrigées ──
@@ -65,16 +85,16 @@ window.Learn = (function () {
   }
 
   // ── Divers ──
-  function stats() { return { examples: data.examples.length, cellFixes: data.cellFixes.length, offset: learnedOffset() }; }
+  function stats() { return { history: data.history.length, examples: data.examples.length, cellFixes: data.cellFixes.length, offset: learnedOffset() }; }
   function exportJSON() { return JSON.stringify(data, null, 1); }
   function importJSON(txt) {
     const obj = JSON.parse(txt);
     if (!obj || typeof obj !== 'object') throw new Error('format inattendu');
-    data = { examples: obj.examples || [], cellFixes: obj.cellFixes || [] };
+    data = { examples: obj.examples || [], cellFixes: obj.cellFixes || [], history: obj.history || [] };
     save();
   }
   function resetCellFixes() { data.cellFixes = []; save(); }
-  function resetAll() { data = { examples: [], cellFixes: [] }; save(); }
+  function resetAll() { data = { examples: [], cellFixes: [], history: [] }; save(); }
 
-  return { addExample, knownPhrase, examplesForIA, addCellFix, learnedOffset, stats, exportJSON, importJSON, resetCellFixes, resetAll };
+  return { addExample, remember, recent, knownPhrase, examplesForIA, addCellFix, learnedOffset, stats, exportJSON, importJSON, resetCellFixes, resetAll };
 })();

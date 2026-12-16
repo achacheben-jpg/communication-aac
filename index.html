@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=22">
+  <link rel="stylesheet" href="css/style.css?v=23">
 </head>
 <body>
 
@@ -52,6 +52,19 @@
   </div>
   <div id="status">Démarrage…</div>
 
+  <!-- Écran simple : tout s'affiche sur l'image de la caméra -->
+  <div id="fab">
+    <button id="fab-cam" class="fabbtn" aria-label="Changer de caméra">🔄</button>
+    <button id="fab-settings" class="fabbtn" aria-label="Réglages">⚙</button>
+  </div>
+  <div id="hud">
+    <div id="hud-last"></div>
+    <div id="hud-hover"><span id="hud-hover-t"></span><div class="bar"><div id="hud-hover-bar"></div></div></div>
+    <div id="hud-seq"></div>
+    <div id="hud-phrase"></div>
+    <div id="hud-status"></div>
+  </div>
+
   <!-- Case en cours -->
   <div id="hoverwrap">
     <div id="hover">—</div>
@@ -89,7 +102,13 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 22</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 23</span><button id="btn-close" class="btn small">Fermer</button></div>
+
+      <h3>Affichage</h3>
+      <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
+      <label class="chk"><input id="s-zoom" type="checkbox"> Zoom automatique sur le tableau</label>
+      <button id="s-calib2" class="btn">📐 Calibrer à la main</button>
+      <button id="s-foot2" class="btn">🦶 Montrer la pointe du pied</button>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
@@ -114,6 +133,7 @@
 
       <h3>Apprentissage</h3>
       <p id="s-learn" class="hint"></p>
+      <div id="s-history"></div>
       <button id="s-export" class="btn">📤 Partager / copier les apprentissages</button>
       <label>Importer un fichier d'apprentissages
         <input id="s-import" type="file" accept=".json,application/json,text/plain"></label>
@@ -132,12 +152,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=22"></script>
-  <script src="js/vision.js?v=22"></script>
-  <script src="js/dwell.js?v=22"></script>
-  <script src="js/learn.js?v=22"></script>
-  <script src="js/ia.js?v=22"></script>
-  <script src="js/app.js?v=22"></script>
+  <script src="js/board.js?v=23"></script>
+  <script src="js/vision.js?v=23"></script>
+  <script src="js/dwell.js?v=23"></script>
+  <script src="js/learn.js?v=23"></script>
+  <script src="js/ia.js?v=23"></script>
+  <script src="js/app.js?v=23"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>
