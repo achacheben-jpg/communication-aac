@@ -89,3 +89,5 @@ La préprod porte le bandeau orange « PRÉPRODUCTION » en bas à gauche.
 Pour tester : ouvrir /preprod/ puis, si tout va bien, demander la mise en ligne sur le site normal.
 
 Relais : voir worker/LISEZMOI.md pour ne plus saisir la clé sur chaque appareil.
+
+Délai de reconstitution : 1,5 seconde après la sortie du pied du tableau.
