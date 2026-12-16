@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=28">
+  <link rel="stylesheet" href="css/style.css?v=29">
 </head>
 <body>
 
@@ -28,7 +28,6 @@
     <div id="camzoom">
     <video id="video" autoplay muted playsinline></video>
     <canvas id="overlay"></canvas>
-    <div id="toast" class="hidden"></div>
     <button id="btn-zoom" class="camtool" aria-label="Zoom sur le tableau">🔍</button>
     <div id="footcmds" class="hidden">
       <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
@@ -41,6 +40,7 @@
       <div class="handle" data-i="3"><span>BG</span></div>
     </div>
     </div>
+    <div id="toast" class="hidden"></div>
   </div>
   <div id="calibbar" class="hidden">
     <p>Seulement si le tableau n'est pas trouvé tout seul : glissez chaque point sur un coin du <b>cadre coloré</b> (sans la colonne des chiffres). <b>HG</b> = coin de la case « non », <b>HD</b> = coin de « oui », <b>BD</b> = coin de « combien », <b>BG</b> = coin de « pourquoi ».</p>
@@ -49,11 +49,14 @@
   </div>
   <div id="footbar" class="hidden">
     <p>Le pied doit être posé sur le tableau. Touchez <b>le bout du pied</b> sur l'image figée. La zone orange doit ensuite couvrir le pied, et le point blanc être sur sa pointe.</p>
+    <button id="fb-ok" class="btn primary" disabled>✔ Valider</button>
+    <button id="fb-cancel" class="btn">Annuler</button>
   </div>
   <div id="status">Démarrage…</div>
 
   <!-- Écran simple : tout s'affiche sur l'image de la caméra -->
   <div id="fab">
+    <button id="fab-foot" class="fabbtn" aria-label="Montrer la pointe du pied">🦶</button>
     <button id="fab-cam" class="fabbtn" aria-label="Changer de caméra">🔄</button>
     <button id="fab-settings" class="fabbtn" aria-label="Réglages">⚙</button>
   </div>
@@ -111,7 +114,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 28</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 29</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Affichage</h3>
       <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
@@ -163,12 +166,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=28"></script>
-  <script src="js/vision.js?v=28"></script>
-  <script src="js/dwell.js?v=28"></script>
-  <script src="js/learn.js?v=28"></script>
-  <script src="js/ia.js?v=28"></script>
-  <script src="js/app.js?v=28"></script>
+  <script src="js/board.js?v=29"></script>
+  <script src="js/vision.js?v=29"></script>
+  <script src="js/dwell.js?v=29"></script>
+  <script src="js/learn.js?v=29"></script>
+  <script src="js/ia.js?v=29"></script>
+  <script src="js/app.js?v=29"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>

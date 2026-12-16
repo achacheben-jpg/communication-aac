@@ -119,3 +119,11 @@ body.simple #hud { display: block; position: fixed; inset: 0; z-index: 7; pointe
 #s-history .h { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
 #s-history .h span { flex: 1; }
 #s-history .h button { padding: 6px 10px; font-size: 13px; }
+
+/* Montrer le pied en écran simple : les boutons Valider / Annuler sont dans la barre du bas (jamais cachés par le zoom) */
+#footbar .btn { flex: 1; }
+body.simple #footcmds { display: none !important; }
+body.simple #toast { top: calc(66px + env(safe-area-inset-top)); }
+body:not(.simple) #fb-ok, body:not(.simple) #fb-cancel { display: none; }
+body.picking #hud { display: none !important; }
+body.picking #footbar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }

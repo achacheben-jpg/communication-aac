@@ -296,14 +296,15 @@ window.App = (function () {
   // ═════════ Montrer la pointe du pied ═════════
   function startFootPick() {
     if (calibrating || picking) return;
-    if (!corners || !wasTracked) { setStatus('Le tableau doit d’abord être repéré (contour vert) avant de montrer le pied.', true); return; }
+    if (!corners || !wasTracked) { toast('Le tableau doit d’abord être repéré (contour vert) avant de montrer le pied.', true); return; }
     picking = true; pickPrev = Vision.getFoot(); pickView = null;
     video.pause();                                   // image figée
     $('footbar').classList.remove('hidden'); $('footcmds').classList.remove('hidden');
-    $('btn-foot-ok').disabled = true;
+    setPickOk(false); document.body.classList.add('picking');
     toast('Image figée : touchez le bout du pied sur l’image.');
     drawOverlay(null);
   }
+  function setPickOk(on) { $('btn-foot-ok').disabled = !on; $('fb-ok').disabled = !on; }
   function toast(msg, err) {
     const t = $('toast');
     t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('hidden', !msg);
@@ -311,7 +312,7 @@ window.App = (function () {
   }
   function footTap(e) {
     if (!picking || !corners) return;
-    if (e.target.closest && e.target.closest('#footcmds, #btn-zoom')) return;
+    if (e.target.closest && e.target.closest('#footcmds, #btn-zoom, #footbar, #fab')) return;
     const box = $('camzoom').getBoundingClientRect();
     const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
     if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { toast('Touchez le bout du pied, sur le tableau.', true); return; }
@@ -325,7 +326,7 @@ window.App = (function () {
         pickView.aimU = a.u + lo.u; pickView.aimV = a.v + lo.v;
       }
     }
-    $('btn-foot-ok').disabled = !(res && res.ok);
+    setPickOk(!!(res && res.ok));
     if (res && res.ok) toast('Vérifiez : zone orange sur le pied, point blanc sur la pointe. Sinon, touchez à nouveau.');
     else toast('Pied non reconnu ici : touchez à nouveau, juste sur le bout du pied (sur la chaussette).', true);
     drawOverlay(pickView);
@@ -334,7 +335,7 @@ window.App = (function () {
     if (!picking) return;
     if (keep) { try { localStorage.setItem('aac_foot', JSON.stringify(Vision.getFoot())); } catch (e) { } }
     else Vision.setFoot(pickPrev);
-    picking = false; pickView = null;
+    picking = false; pickView = null; document.body.classList.remove('picking');
     $('footbar').classList.add('hidden'); $('footcmds').classList.add('hidden'); toast('');
     dwell.reset();
     video.play().catch(() => { });
@@ -872,6 +873,9 @@ window.App = (function () {
     $('btn-foot').onclick = () => { unlockAudio(); startFootPick(); };
     $('btn-foot-ok').onclick = () => endFootPick(true);
     $('btn-foot-cancel').onclick = () => endFootPick(false);
+    $('fb-ok').onclick = () => endFootPick(true);
+    $('fb-cancel').onclick = () => endFootPick(false);
+    $('fab-foot').onclick = () => { unlockAudio(); if (picking) endFootPick(false); else startFootPick(); };
     $('cambox').addEventListener('pointerdown', footTap);
     $('btn-settings').onclick = openSettings;
     $('fab-settings').onclick = openSettings;
