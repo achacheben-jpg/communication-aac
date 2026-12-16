@@ -550,7 +550,7 @@ window.App = (function () {
     if (present) { footSeen = true; footAbsentSince = 0; return; }
     if (!tracked) return;
     if (!footAbsentSince) { footAbsentSince = t; return; }
-    if (footSeen && t - footAbsentSince > 350) {
+    if (footSeen && t - footAbsentSince > 1500) {
       footSeen = false;
       if (seq.length && seq.map(c => c.label).join('|') !== lastIASig) startIA();
     }
