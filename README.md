@@ -87,3 +87,5 @@ Site de test : `/preprod/` (à côté du site normal). Il vient de la branche `p
 La préprod porte le bandeau orange « PRÉPRODUCTION » en bas à gauche.
 
 Pour tester : ouvrir /preprod/ puis, si tout va bien, demander la mise en ligne sur le site normal.
+
+Relais : voir worker/LISEZMOI.md pour ne plus saisir la clé sur chaque appareil.
