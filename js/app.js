@@ -301,7 +301,7 @@ window.App = (function () {
     video.pause();                                   // image figée
     $('footbar').classList.remove('hidden'); $('footcmds').classList.remove('hidden');
     setPickOk(false); document.body.classList.add('picking');
-    toast('Image figée : touchez le bout du pied sur l’image.');
+    toast('Image figée : touchez le pied (n’importe où dessus).');
     drawOverlay(null);
   }
   function setPickOk(on) { $('btn-foot-ok').disabled = !on; $('fb-ok').disabled = !on; }
@@ -327,8 +327,8 @@ window.App = (function () {
       }
     }
     setPickOk(!!(res && res.ok));
-    if (res && res.ok) toast('Vérifiez : zone orange sur le pied, point blanc sur la pointe. Sinon, touchez à nouveau.');
-    else toast('Pied non reconnu ici : touchez à nouveau, juste sur le bout du pied (sur la chaussette).', true);
+    if (res && res.ok) toast('Vérifiez : zone orange sur le pied, point blanc sur sa pointe (le haut du pied). Sinon, touchez à nouveau.');
+    else toast('Pied non reconnu ici : touchez à nouveau, au milieu du pied (sur la chaussette).', true);
     drawOverlay(pickView);
   }
   function endFootPick(keep) {
@@ -364,9 +364,17 @@ window.App = (function () {
 
   // ═════════ Boucle d’analyse ═════════
   let lastT = 0;
+  let loopTimer = 0, loopTok = 0;
+  function nextLoop() {                // dès qu'une nouvelle image de la caméra arrive (sinon, au plus tard 120 ms plus tard)
+    const tok = ++loopTok;
+    const go = now => { if (tok !== loopTok) return; loopTok++; clearTimeout(loopTimer); loop(now || performance.now()); };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(go);
+    else requestAnimationFrame(go);
+    loopTimer = setTimeout(() => go(performance.now()), 120);
+  }
   function loop(t) {
-    requestAnimationFrame(loop);
-    if (t - lastT < 40) return;       // ~16 images / seconde
+    nextLoop();
+    if (t - lastT < 15) return;
     lastT = t;
     if (picking) return;
     if (calibrating) { drawOverlay(null); return; }
@@ -575,7 +583,7 @@ window.App = (function () {
       });
     } catch (e) {
       setStatus(e.message, true);
-      hudPhrase(IA.naive(seq), true);     // l'IA n'a pas répondu : on ne lit rien (jamais la suite de cases brute)
+      hudPhrase('IA indisponible : ' + e.message, true);     // l'IA n'a pas répondu : on ne lit rien (jamais la suite de cases brute), et on le dit bien visiblement
     } finally {
       if (!live) { btn.disabled = false; btn.textContent = '✨ Reconstituer'; }
     }
@@ -894,7 +902,7 @@ window.App = (function () {
     running = true;
     if (!gotKey) setStatus('Je cherche le tableau… montrez-le en entier à la caméra.');
     try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
-    requestAnimationFrame(loop);
+    nextLoop();
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -493,7 +493,8 @@
       if (!a || a.s < 0.6) return { tracked: false, score: a ? a.s : 0 };
       corners = a.c; goodCorners = null;
     }
-    let r = refine(frame, corners, [2, 1, 0.5], 2);
+    // Tableau stable et bien calé : on ne recale qu'une image sur deux (plus de images analysées par seconde)
+    let r = (frameNo & 1) && lastScore >= 0.85 && goodCorners === corners ? { c: corners, s: lastScore } : refine(frame, corners, [2, 1, 0.5], 2);
     if (r.s < 0.65) {
       const r2 = refine(frame, r.c, [8, 4, 2, 1], 3);
       if (r2.s > r.s) r = r2;
@@ -557,7 +558,7 @@
     autoStreak = 0;
     autoMask.set(mask);                                 // zone vue par la règle générale
     let a0 = 0; for (let k = 0; k < N; k++) a0 += autoMask[k];
-    const res = learnFoot(frame, tip.u, tip.v);
+    const res = learnFoot(frame, tip.u, tip.v, 3);     // 3 points sous le sommet : on prend la couleur à l'intérieur du pied
     let ok = false;
     if (res && res.ok) {
       const m = footMask(frame, corners);               // zone vue avec la couleur apprise
@@ -581,13 +582,13 @@
    * on apprend la couleur du pied à cet endroit, puis l'écart entre le sommet
    * trouvé et le point touché. Renvoie { ok, mask, tipU, tipV } ou null.
    */
-  function learnFoot(frame, u, v) {
+  function learnFoot(frame, u, v, shift) {
     if (!corners) return null;
     const keep = foot;
     foot = null; wantRef = true;
     footMask(frame, corners);            // remplit les couleurs et les repères
     wantRef = false;
-    const ci = Math.round((u + ML) / SU * W - 0.5), cj = Math.round((v + MT) / SV * H - 0.5) + 3;  // un peu sous le point touché : dans le pied
+    const ci = Math.round((u + ML) / SU * W - 0.5), cj = Math.round((v + MT) / SV * H - 0.5) + (shift || 0);     // là où l'on a touché : n'importe où sur le pied
     const pts = [];
     for (let dj = -5; dj <= 5; dj++) for (let di = -5; di <= 5; di++) {
       if (di * di + dj * dj > 25) continue;
@@ -606,12 +607,14 @@
     const tip = findTip(mask);
     const out = { ok: false, mask, present: !!tip };
     if (tip) {
-      const du = u - tip.u, dv = v - tip.v;
-      if (Math.abs(du) < 0.07 && Math.abs(dv) < 0.07 && foot.l < 0.6) {      // le pied appris doit être nettement plus sombre que le blanc du tableau
-        const cl = x => Math.max(-0.08, Math.min(0.08, x));
-        foot.du = cl(du); foot.dv = cl(dv); out.ok = true;
+      // Le point touché doit être dans la zone du pied ; la pointe est ensuite toujours le point le plus haut du pied (décalage nul)
+      let inside = 0;
+      for (let dj = -6; dj <= 6; dj++) for (let di = -6; di <= 6; di++) {
+        const i = ci + di, j = cj + dj;
+        if (i >= 0 && j >= 0 && i < W && j < H && mask[j * W + i]) inside++;
       }
-      out.tipU = tip.u + foot.du; out.tipV = tip.v + foot.dv;
+      if (inside >= 12 && foot.l < 0.6) { foot.du = 0; foot.dv = 0; out.ok = true; }     // le pied appris doit être nettement plus sombre que le blanc du tableau
+      out.tipU = tip.u; out.tipV = tip.v;
     }
     return out;
   }
