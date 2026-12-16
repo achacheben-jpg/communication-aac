@@ -30,7 +30,7 @@ On te donne la suite de cases relevées, dans l'ordre. Réponds UNIQUEMENT avec 
 Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
 
   // Adresse du relais Cloudflare (garde la clé à l'abri). Vide = clé saisie sur l'appareil.
-  const RELAY_DEFAULT = '';
+  const RELAY_DEFAULT = 'https://tableau-relais.achacheben.workers.dev';
   function getRelay() { try { return (localStorage.getItem('aac_relay') || RELAY_DEFAULT || '').trim(); } catch (e) { return RELAY_DEFAULT; } }
   function setRelay(u) { try { localStorage.setItem('aac_relay', (u || '').trim()); } catch (e) { } }
   /** L'IA est utilisable : soit un relais, soit une clé sur l'appareil. */
