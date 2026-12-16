@@ -83,3 +83,5 @@ la branche `main`.
 ## Préproduction
 
 Site de test : `/preprod/` (à côté du site normal). Il vient de la branche `preprod` ; le site normal vient de `main`. On pousse d'abord sur `preprod`, on teste, puis on fusionne dans `main`.
+
+La préprod porte le bandeau orange « PRÉPRODUCTION » en bas à gauche.
