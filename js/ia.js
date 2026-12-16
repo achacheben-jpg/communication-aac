@@ -29,6 +29,12 @@ On te donne la suite de cases relevées, dans l'ordre. Réponds UNIQUEMENT avec 
 {"phrase": "la phrase la plus probable en bon français", "alternatives": ["autre lecture possible", "..."]}
 Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
 
+  // Adresse du relais Cloudflare (garde la clé à l'abri). Vide = clé saisie sur l'appareil.
+  const RELAY_DEFAULT = '';
+  function getRelay() { try { return (localStorage.getItem('aac_relay') || RELAY_DEFAULT || '').trim(); } catch (e) { return RELAY_DEFAULT; } }
+  function setRelay(u) { try { localStorage.setItem('aac_relay', (u || '').trim()); } catch (e) { } }
+  /** L'IA est utilisable : soit un relais, soit une clé sur l'appareil. */
+  function hasAccess() { return !!(getRelay() || getKey()); }
   function getKey() { try { return localStorage.getItem('aac_api_key') || ''; } catch (e) { return ''; } }
   function setKey(k) { try { localStorage.setItem('aac_api_key', k || ''); } catch (e) { } }
 
@@ -43,6 +49,8 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
   }
 
   function post(key, body, beta) {
+    const relay = getRelay();
+    if (relay) return fetch(relay, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}), body: JSON.stringify(body) });
     return fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: Object.assign({
@@ -64,7 +72,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
   /** Vérifie la clé avec une toute petite demande. Renvoie { ok, message }. */
   async function testKey(k) {
     k = (k || getKey()).trim();
-    if (!k) return { ok: false, message: 'Aucune clé saisie.' };
+    if (!k && !getRelay()) return { ok: false, message: 'Aucune clé saisie.' };
     try {
       let res = await post(k, { model: 'claude-haiku-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Réponds : ok' }] }, false);
       if (res.status === 400 || res.status === 404) res = await post(k, { model: 'claude-sonnet-5-5', max_tokens: 5, messages: [{ role: 'user', content: 'Réponds : ok' }] }, false);
@@ -77,7 +85,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
   async function reconstruct(items, opt) {
     // L'IA est TOUJOURS appelée (jamais de raccourci) ; les phrases déjà corrigées ou reconstituées lui servent d'exemples.
     const key = getKey();
-    if (!key) throw new Error('Aucune clé API. Ouvrez les réglages pour la saisir.');
+    if (!key && !getRelay()) throw new Error('Aucune clé API. Ouvrez les réglages pour la saisir.');
     const fmt = list => list.map(it => (it.kind === 'sound' || it.kind === 'digit') ? it.value : `[${it.value}]`).join(' ');
     const seq = fmt(items);
     // Exemples appris (corrections faites à la main) : montrent à l'IA
@@ -115,5 +123,5 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     return { phrase, alternatives: Array.isArray(obj.alternatives) ? obj.alternatives.map(String) : [] };
   }
 
-  return { getKey, setKey, naive, reconstruct, testKey };
+  return { getKey, setKey, getRelay, setRelay, hasAccess, naive, reconstruct, testKey };
 })();

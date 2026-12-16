@@ -525,13 +525,13 @@ window.App = (function () {
     if (!seq.length) return;
     if (!S.autoIA) return;
     lastIASig = seq.map(c => c.label).join('|');
-    if (!IA.getKey()) { setStatus('Aucune clé API : la phrase ne peut pas être reconstituée ni lue. Ouvrez ⚙ pour saisir la clé.', true); return; }
+    if (!IA.hasAccess()) { setStatus('Aucune clé API : la phrase ne peut pas être reconstituée ni lue. Ouvrez ⚙ pour saisir la clé.', true); return; }
     lastIASig = seq.map(c => c.label).join('|');
     runIA(true);          // réponse rapide, lue tout de suite (le bouton « Reconstituer » garde la lecture soignée)
   }
   function scheduleIA() {
     clearTimeout(iaTimer); clearTimeout(iaTimer2);
-    if (!S.autoIA || !IA.getKey() || !seq.length) return;
+    if (!S.autoIA || !IA.hasAccess() || !seq.length) return;
     iaTimer = setTimeout(startIA, 1200);
   }
   /** Appelée à chaque image : détecte « le pied vient de sortir du tableau ». */
@@ -743,7 +743,7 @@ window.App = (function () {
     $('s-mask').checked = S.showMask;
     $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases;
     $('s-simple').checked = S.simple; $('s-zoom').checked = zoomOn;
-    $('s-key').value = IA.getKey();
+    $('s-key').value = IA.getKey(); $('s-relay').value = IA.getRelay();
     renderKeyState(); renderHistory();
     renderLearnStats();
     renderFootState();
@@ -753,7 +753,7 @@ window.App = (function () {
   function renderKeyState() {
     const k = IA.getKey(), st = $('s-key-state');
     st.className = 'hint';
-    st.textContent = k ? `Clé enregistrée sur cet appareil (…${k.slice(-4)}). Touchez « Enregistrer et tester » pour la vérifier.` : 'Aucune clé enregistrée : la reconstitution des phrases est désactivée.';
+    st.textContent = IA.getRelay() ? 'Relais actif : la clé est gardée par le relais, rien à saisir sur cet appareil.' : k ? `Clé enregistrée sur cet appareil (…${k.slice(-4)}). Touchez « Enregistrer et tester » pour la vérifier.` : 'Aucune clé enregistrée : la reconstitution des phrases est désactivée.';
   }
   function renderLearnStats() {
     const st = Learn.stats();
@@ -796,6 +796,7 @@ window.App = (function () {
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
     $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
     $('s-key-share').onclick = shareKeyLink;
+    $('s-relay').onchange = e => { IA.setRelay(e.target.value); renderKeyState(); };
     $('s-key-test').onclick = async () => {
       const k = $('s-key').value.trim();
       IA.setKey(k);

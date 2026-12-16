@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=25">
+  <link rel="stylesheet" href="css/style.css?v=26">
 </head>
 <body>
 
@@ -111,7 +111,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 25</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 26</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Affichage</h3>
       <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
@@ -133,7 +133,9 @@
       <label class="chk"><input id="s-announce" type="checkbox"> Dire chaque case à voix haute</label>
       <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer la phrase dès que le pied sort du tableau</label>
       <label class="chk"><input id="s-read" type="checkbox"> Lire la phrase à voix haute dès qu'elle est reconstituée</label>
-      <label>Clé API Anthropic (reste sur ce téléphone)
+      <label>Adresse du relais (à remplir une seule fois : sert ensuite à tous les appareils)
+        <input id="s-relay" type="url" placeholder="https://…workers.dev" autocomplete="off"></label>
+      <label>Clé API Anthropic (reste sur ce téléphone) — inutile si le relais est rempli
         <input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
       <button id="s-key-test" class="btn primary">💾 Enregistrer et tester la clé</button>
       <p id="s-key-state" class="hint"></p>
@@ -161,12 +163,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=25"></script>
-  <script src="js/vision.js?v=25"></script>
-  <script src="js/dwell.js?v=25"></script>
-  <script src="js/learn.js?v=25"></script>
-  <script src="js/ia.js?v=25"></script>
-  <script src="js/app.js?v=25"></script>
+  <script src="js/board.js?v=26"></script>
+  <script src="js/vision.js?v=26"></script>
+  <script src="js/dwell.js?v=26"></script>
+  <script src="js/learn.js?v=26"></script>
+  <script src="js/ia.js?v=26"></script>
+  <script src="js/app.js?v=26"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>
