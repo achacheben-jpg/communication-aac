@@ -28,7 +28,10 @@ window.Learn = (function () {
     save();
   }
   // ── 1 bis. Historique : TOUTES les phrases reconstituées par l'IA, avec les cases pointées ──
+  // DÉSACTIVÉ : les phrases reconstituées par l'IA ne sont plus mémorisées, et l'IA ne s'en sert plus
+  // (elles n'étaient pas confirmées et entretenaient ses erreurs). Seules les phrases corrigées à la main comptent.
   function remember(items, phrase) {
+    return;
     phrase = (phrase || '').trim();
     if (!items.length || !phrase) return;
     const key = seqKey(items);
@@ -46,16 +49,12 @@ window.Learn = (function () {
     const key = seqKey(items);
     const e = data.examples.find(x => x.key === key);
     if (e) return e.phrase;
-    const h = data.history.find(x => x.key === key);
-    return h && h.n >= 2 ? h.phrase : null;
+    return null;       // plus de phrase reprise de l'historique
   }
   /** Exemples pour l'IA : corrections d'abord, puis les phrases récentes de l'historique. */
   function examplesForIA(max) {
     max = max || 40;
-    const fixed = data.examples.slice(-max).map(e => ({ labels: e.labels, phrase: e.phrase }));
-    const keys = new Set(data.examples.map(e => e.key));
-    const hist = data.history.filter(h => !keys.has(h.key)).slice(-Math.max(0, max - fixed.length)).map(h => ({ labels: h.labels, phrase: h.phrase }));
-    return hist.concat(fixed);
+    return data.examples.slice(-max).map(e => ({ labels: e.labels, phrase: e.phrase }));     // corrections confirmées uniquement, jamais l'historique
   }
 
   // ── 2. Cases corrigées ──
