@@ -42,7 +42,7 @@ window.App = (function () {
   let lostSince = 0, wasTracked = false;
   let fixIndex = -1;           // index de la case en cours de correction (-1 = aucune)
   let picking = false;         // l'utilisateur montre la pointe du pied sur l'image figée
-  let pickPrev = null, pickView = null;
+  let pickPrev = null, pickView = null, pickTap = null;
   try { Vision.setFoot(JSON.parse(localStorage.getItem('aac_foot') || 'null')); } catch (e) { }
 
 
@@ -102,7 +102,7 @@ window.App = (function () {
    *  (avant, il fallait toucher 🔄 une ou deux fois). */
   const wd = { ct: -1, stalls: 0, black: 0, restarts: 0, last: 0 };
   setInterval(() => {
-    if (usingFile || !stream || document.hidden || picking || switching) return;
+    if (usingFile || !stream || document.hidden || switching) return;
     const track = stream.getVideoTracks()[0];
     let bad = !track || track.readyState === 'ended';
     if (!bad) {
@@ -298,10 +298,9 @@ window.App = (function () {
     if (calibrating || picking) return;
     if (!corners || !wasTracked) { toast('Le tableau doit d’abord être repéré (contour vert) avant de montrer le pied.', true); return; }
     picking = true; pickPrev = Vision.getFoot(); pickView = null;
-    video.pause();                                   // image figée
     $('footbar').classList.remove('hidden'); $('footcmds').classList.remove('hidden');
     setPickOk(false); document.body.classList.add('picking');
-    toast('Image figée : touchez le pied (n’importe où dessus).');
+    toast('Gardez le pied immobile et touchez le bout du pied sur l’image.');
     drawOverlay(null);
   }
   function setPickOk(on) { $('btn-foot-ok').disabled = !on; $('fb-ok').disabled = !on; }
@@ -316,29 +315,19 @@ window.App = (function () {
     const box = $('camzoom').getBoundingClientRect();
     const q = Vision.quadToSquare(corners)((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
     if (q.u < -Vision.ML || q.u > 1 + Vision.MR || q.v < -Vision.MT || q.v > 1 + Vision.MB) { toast('Touchez le bout du pied, sur le tableau.', true); return; }
-    pickView = { tapU: q.u, tapV: q.v };
+    pickTap = { u: q.u, v: q.v, t: performance.now() };
     let res = null;
-    try { res = Vision.learnFootFor(video, q.u, q.v); } catch (err) { toast('Erreur : ' + err.message, true); drawOverlay(pickView); return; }
-    if (res) {
-      Object.assign(pickView, { mask: res.mask, present: res.present, tipU: res.tipU, tipV: res.tipV });
-      if (res.present) {
-        const a = Vision.aimPoint(res.tipU, res.tipV, S.aim), lo = Learn.learnedOffset();
-        pickView.aimU = a.u + lo.u; pickView.aimV = a.v + lo.v;
-      }
-    }
-    setPickOk(!!(res && res.ok));
-    if (res && res.ok) toast('Vérifiez : zone orange sur le pied, point blanc sur sa pointe (le haut du pied). Sinon, touchez à nouveau.');
-    else toast('Pied non reconnu ici : touchez à nouveau, au milieu du pied (sur la chaussette).', true);
-    drawOverlay(pickView);
+    try { res = Vision.learnFootFor(video, q.u, q.v); } catch (err) { toast('Erreur : ' + err.message, true); return; }
+    if (res && res.ok) { setPickOk(true); toast('✔ Pied pris en compte : le point rouge est là où vous avez touché. Retouchez pour corriger, puis « Valider ».'); }
+    else toast('Pied non reconnu ici : touchez à nouveau, sur le pied (la chaussette).', true);
   }
   function endFootPick(keep) {
     if (!picking) return;
     if (keep) { try { localStorage.setItem('aac_foot', JSON.stringify(Vision.getFoot())); } catch (e) { } }
     else Vision.setFoot(pickPrev);
-    picking = false; pickView = null; document.body.classList.remove('picking');
+    picking = false; pickView = null; pickTap = null; document.body.classList.remove('picking');
     $('footbar').classList.add('hidden'); $('footcmds').classList.add('hidden'); toast('');
     dwell.reset();
-    video.play().catch(() => { });
     setStatus(keep ? 'Pied enregistré ✔ — la détection utilise maintenant sa couleur et sa pointe.' : 'Annulé.');
   }
   function forgetFoot() {
@@ -376,7 +365,6 @@ window.App = (function () {
     nextLoop();
     if (t - lastT < 15) return;
     lastT = t;
-    if (picking) return;
     if (calibrating) { drawOverlay(null); return; }
     if (!running || video.readyState < 2 || video.paused) return;
     const tA = performance.now();
@@ -403,6 +391,10 @@ window.App = (function () {
       const lo = Learn.learnedOffset();
       u = r.u + lo.u; v = r.v + lo.v;
       r.aimU = u; r.aimV = v;
+    }
+    if (picking) {                    // « montrer le pied » : image en direct, aucune case n'est validée
+      if (pickTap && performance.now() - pickTap.t < 2500) { r.tapU = pickTap.u; r.tapV = pickTap.v; }
+      showHover(null, 0, r.tracked); drawOverlay(r); return;
     }
     watchFootExit(present, !!r.tracked, t);
     // Filet de sécurité : si le pied n'a pas été vu sortir mais que plus rien n'est ajouté depuis 3,5 s, l'écriture est finie

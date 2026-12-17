@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=31">
+  <link rel="stylesheet" href="css/style.css?v=32">
 </head>
 <body>
 
@@ -48,7 +48,7 @@
     <button id="btn-cancel" class="btn">Annuler</button>
   </div>
   <div id="footbar" class="hidden">
-    <p>Le pied doit être posé sur le tableau. Touchez <b>le pied</b> (n'importe où dessus) sur l'image figée. La zone orange doit ensuite couvrir le pied, et le point blanc être sur sa pointe, c'est-à-dire le haut du pied.</p>
+    <p>Le pied doit être posé sur le tableau. L'image reste en direct. Gardez le pied immobile et touchez <b>le bout du pied</b> sur l'image : le point rouge se place là où vous touchez. Retouchez pour corriger, puis « Valider ».</p>
     <button id="fb-ok" class="btn primary" disabled>✔ Valider</button>
     <button id="fb-cancel" class="btn">Annuler</button>
   </div>
@@ -114,7 +114,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 31</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 32</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Affichage</h3>
       <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
@@ -166,12 +166,12 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=31"></script>
-  <script src="js/vision.js?v=31"></script>
-  <script src="js/dwell.js?v=31"></script>
-  <script src="js/learn.js?v=31"></script>
-  <script src="js/ia.js?v=31"></script>
-  <script src="js/app.js?v=31"></script>
+  <script src="js/board.js?v=32"></script>
+  <script src="js/vision.js?v=32"></script>
+  <script src="js/dwell.js?v=32"></script>
+  <script src="js/learn.js?v=32"></script>
+  <script src="js/ia.js?v=32"></script>
+  <script src="js/app.js?v=32"></script>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   </script>

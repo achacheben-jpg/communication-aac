@@ -613,9 +613,16 @@
         const i = ci + di, j = cj + dj;
         if (i >= 0 && j >= 0 && i < W && j < H && mask[j * W + i]) inside++;
       }
-      if (inside >= 12 && foot.l < 0.6) { foot.du = 0; foot.dv = 0; out.ok = true; }     // le pied appris doit être nettement plus sombre que le blanc du tableau
-      out.tipU = tip.u; out.tipV = tip.v;
+      if (inside >= 12 && foot.l < 0.6) {       // le pied appris doit être nettement plus sombre que le blanc du tableau
+        // Touché près du sommet détecté : le curseur rouge se place exactement là où on a touché.
+        // Touché plus loin (milieu du pied) : pas de décalage, la pointe reste le point le plus haut.
+        const du = u - tip.u, dv = v - tip.v, cl = x => Math.max(-0.08, Math.min(0.08, x));
+        if (Math.abs(du) < 0.07 && Math.abs(dv) < 0.07) { foot.du = cl(du); foot.dv = cl(dv); } else { foot.du = 0; foot.dv = 0; }
+        out.ok = true;
+      }
+      out.tipU = tip.u + foot.du; out.tipV = tip.v + foot.dv;
     }
+    if (!out.ok) foot = keep;                  // pied non reconnu : on garde ce qui marchait avant
     return out;
   }
   function setFoot(f) { autoStreak = 0; autoPrev = null; foot = (f && isFinite(f.l) && isFinite(f.y) && isFinite(f.g)) ? { l: +f.l, y: +f.y, g: +f.g, du: +f.du || 0, dv: +f.dv || 0 } : null; }
