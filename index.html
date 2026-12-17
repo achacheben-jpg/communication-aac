@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=32">
+  <link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body>
 
@@ -114,7 +114,7 @@
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b> <span class="hint">version 32</span><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 33</span><button id="btn-close" class="btn small">Fermer</button></div>
 
       <h3>Affichage</h3>
       <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
@@ -166,14 +166,30 @@
     </div>
   </div>
 
-  <script src="js/board.js?v=32"></script>
-  <script src="js/vision.js?v=32"></script>
-  <script src="js/dwell.js?v=32"></script>
-  <script src="js/learn.js?v=32"></script>
-  <script src="js/ia.js?v=32"></script>
-  <script src="js/app.js?v=32"></script>
+  <script src="js/board.js?v=33"></script>
+  <script src="js/vision.js?v=33"></script>
+  <script src="js/dwell.js?v=33"></script>
+  <script src="js/learn.js?v=33"></script>
+  <script src="js/ia.js?v=33"></script>
+  <script src="js/app.js?v=33"></script>
   <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+    // Mise à jour automatique : dès qu'une nouvelle version est publiée, la page se recharge toute seule
+    // (jamais en plein usage : on attend qu'il n'y ait plus de phrase en cours).
+    if ('serviceWorker' in navigator) {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloading = false;
+      const reloadWhenIdle = () => {
+        if (reloading) return;
+        if (window.App && App.isBusy && App.isBusy()) { setTimeout(reloadWhenIdle, 4000); return; }
+        reloading = true; location.reload();
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadWhenIdle(); });
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        const check = () => { try { reg.update(); } catch (e) { } };
+        setInterval(check, 5 * 60 * 1000);                                           // toutes les 5 minutes
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      }).catch(() => { });
+    }
   </script>
 </body>
 </html>

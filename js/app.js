@@ -898,5 +898,7 @@ window.App = (function () {
   }
 
   document.addEventListener('DOMContentLoaded', init);
-  return { select, addManual };
+  /** Vrai si l'appli est en plein usage : on ne la recharge pas à ce moment-là. */
+  function isBusy() { return picking || calibrating || seq.length > 0 || Date.now() - lastSelectionAt < 8000; }
+  return { select, addManual, isBusy };
 })();
