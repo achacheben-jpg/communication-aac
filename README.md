@@ -90,4 +90,6 @@ Pour tester : ouvrir /preprod/ puis, si tout va bien, demander la mise en ligne 
 
 Relais : voir worker/LISEZMOI.md pour ne plus saisir la clé sur chaque appareil.
 
-Délai de reconstitution : 1,5 seconde après la sortie du pied du tableau.
+Délai de reconstitution : 1,5 seconde après la sortie du pied du tableau. Elle ne part jamais tant que le pied est sur le tableau.
+
+Case qui grossit : tant que le pied reste sur une case, elle s'agrandit (contour vert sur l'image) ; il peut donc bouger un peu sans la perdre. Une fois validée, elle reprend sa taille normale.
