@@ -14,6 +14,7 @@ window.App = (function () {
     autoIA: true,        // reconstitution automatique
     autoRead: true,      // lire la phrase à voix haute dès qu'elle est reconstituée
     nonErases: true,     // "non" efface la dernière case
+    predict: true,       // zones cachées : les cases probables ensuite sont plus faciles à viser
     simple: true         // écran simple : la caméra seule, tout s'affiche dessus
   };
   let S = Object.assign({}, DEFAULTS);
@@ -501,7 +502,13 @@ window.App = (function () {
   function eraseLast() { seq.pop(); fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; renderSeq(); scheduleIA(); }
   function eraseAll() { seq.length = 0; fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; $('alts').innerHTML = ''; renderSeq(); }
 
+  /** Zones cachées : d'après les cases déjà pointées, les cases probables ensuite deviennent plus faciles à viser. */
+  function updatePrediction() {
+    Board.setBoost(S.predict ? Predict.boosts(seq, Learn.examplesForIA(300)) : null);
+  }
+
   function renderSeq() {
+    updatePrediction();
     const el = $('seq');
     el.innerHTML = '';
     seq.forEach((c, i) => {
@@ -662,15 +669,6 @@ window.App = (function () {
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
     $('hud-hover-t').textContent = cell ? cell.label : (tracked ? '' : 'Tableau non repéré');
     $('hud-hover-bar').style.width = cell ? Math.round(progress * 100) + '%' : '0%';
-    // La lettre visée grossit à l'écran tant que le pied reste dessus (pleine taille = case validée)
-    const p = cell ? Math.min(1, progress) : 0;
-    $('hover').style.transform = cell ? `scale(${(1 + 1.5 * p).toFixed(2)})` : '';
-    const big = $('hud-big');
-    big.textContent = cell ? cell.label : '';
-    big.classList.toggle('done', !!cell && progress >= 1);
-    big.classList.toggle('long', !!cell && cell.label.length > 3);
-    big.style.transform = `translate(-50%, -50%) scale(${(0.4 + 0.6 * p).toFixed(2)})`;
-    big.style.opacity = cell ? (0.5 + 0.5 * p).toFixed(2) : '0';
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -760,7 +758,7 @@ window.App = (function () {
     $('s-dwell').value = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s';
     $('s-aim').value = S.aim; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %';
     $('s-mask').checked = S.showMask;
-    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases;
+    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases; $('s-predict').checked = S.predict;
     $('s-simple').checked = S.simple; $('s-zoom').checked = zoomOn;
     $('s-key').value = IA.getKey(); $('s-relay').value = IA.getRelay();
     renderKeyState(); renderHistory();
@@ -813,6 +811,7 @@ window.App = (function () {
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
     $('s-read').onchange = e => { S.autoRead = e.target.checked; saveSettings(); };
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
+    $('s-predict').onchange = e => { S.predict = e.target.checked; saveSettings(); updatePrediction(); };
     $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
     $('s-key-share').onclick = shareKeyLink;
     $('s-relay').onchange = e => { IA.setRelay(e.target.value); renderKeyState(); };

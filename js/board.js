@@ -61,21 +61,51 @@ const Board = (function () {
       x0: -0.10, x1: -0.02, y0: D0 + DS * (k - 0.5), y1: D0 + DS * (k + 0.5) });
   }
 
-  /** Case contenant le point (u,v), sinon la case la plus proche si elle est à moins de `tol`. */
+  // Zones cachées (comme le clavier de l'iPhone) : bonus par case, de -1 (zone réduite) à +1 (zone agrandie).
+  let boost = null;
+  function setBoost(b) { boost = b || null; }
+  const GAIN = 0.3;      // jusqu'où une case probable peut déborder sur sa voisine (en part de la taille des cases)
+  const CORE = 0.25;     // le cœur d'une case (au-delà de 25 % de ses bords) lui appartient toujours
+
+  /** Case contenant le point (u,v), sinon la case la plus proche si elle est à moins de `tol`.
+   *  Près d'un bord, une case voisine plus probable peut l'emporter (zones cachées). */
   function cellAt(u, v, tol) {
     tol = tol == null ? 0.03 : tol;
-    let best = null, bestD = Infinity;
+    let best = null, bestD = Infinity, own = null;
     for (const c of cells) {
-      if (u >= c.x0 && u < c.x1 && v >= c.y0 && v < c.y1) return c;
+      if (u >= c.x0 && u < c.x1 && v >= c.y0 && v < c.y1) { own = c; if (!boost) return c; continue; }
       const dx = Math.max(c.x0 - u, 0, u - c.x1);
       const dy = Math.max(c.y0 - v, 0, v - c.y1);
       const d = Math.hypot(dx, dy);
       if (d < bestD) { bestD = d; best = c; }
     }
+    if (!boost) return bestD <= tol ? best : null;
+    // Score : distance au bord (en part de la taille de la case, négative à l'intérieur) moins le bonus
+    let pick = null, pickS = Infinity;
+    if (own) {
+      const w = own.x1 - own.x0, h = own.y1 - own.y0;
+      const depth = Math.min(Math.min(u - own.x0, own.x1 - u) / w, Math.min(v - own.y0, own.y1 - v) / h);
+      if (depth > CORE) return own;
+      pick = own; pickS = -depth - GAIN * (boost[own.id] || 0);
+    }
+    for (const c of cells) {
+      if (c === own) continue;
+      const w = c.x1 - c.x0, h = c.y1 - c.y0;
+      const dn = Math.max(Math.max(c.x0 - u, 0, u - c.x1) / w, Math.max(c.y0 - v, 0, v - c.y1) / h);
+      if (dn > 2 * GAIN) continue;
+      const s = dn - GAIN * (boost[c.id] || 0);
+      if (s < pickS) { pickS = s; pick = c; }
+    }
+    if (own) return pick;
+    // Hors de toute case (bord du tableau) : comme avant, seulement si une case est tout près
+    if (pick) {
+      const dx = Math.max(pick.x0 - u, 0, u - pick.x1), dy = Math.max(pick.y0 - v, 0, v - pick.y1);
+      if (Math.hypot(dx, dy) <= tol) return pick;
+    }
     return bestD <= tol ? best : null;
   }
 
-  return { cells, cellAt, aspect: PW / PH, uMin: -0.10 };
+  return { cells, cellAt, setBoost, aspect: PW / PH, uMin: -0.10 };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Board;
 root.Board = Board;

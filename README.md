@@ -92,4 +92,6 @@ Relais : voir worker/LISEZMOI.md pour ne plus saisir la clé sur chaque appareil
 
 Délai de reconstitution : 1,5 seconde après la sortie du pied du tableau. Elle ne part jamais tant que le pied est sur le tableau.
 
-Lettre qui grossit : tant que le pied reste sur une case, sa lettre s'affiche en grand au milieu de l'écran et grossit jusqu'à la validation (elle devient blanche). Pendant ce temps, la case tolère aussi davantage les petits mouvements du pied, sans repartir de zéro.
+Case qui tolère les tremblements : tant que le pied reste sur une case, il peut bouger un peu sans repartir de zéro.
+
+Zones invisibles (comme le clavier de l'iPhone) : d'après les cases déjà pointées, l'application devine les cases probables ensuite (règles des sons du français + phrases corrigées à la main). Leur zone est agrandie en secret : quand le pied est à cheval entre deux cases, c'est la plus probable qui l'emporte. Le centre d'une case reste toujours à elle. Rien ne change à l'écran. Réglage : « Cases probables plus faciles à viser ».
