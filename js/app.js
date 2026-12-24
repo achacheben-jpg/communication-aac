@@ -698,14 +698,8 @@ window.App = (function () {
       octx.beginPath();
       octx.moveTo(...P(cell.x0, cell.y0)); octx.lineTo(...P(cell.x1, cell.y0));
       octx.lineTo(...P(cell.x1, cell.y1)); octx.lineTo(...P(cell.x0, cell.y1)); octx.closePath();
+      if (hoverCell && cell.id === hoverCell.id && !calibrating) { octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill(); }
       octx.stroke();
-    }
-    // Case visée (taille normale)
-    if (hoverCell && !calibrating) {
-      const c2 = hoverCell;
-      octx.beginPath();
-      octx.moveTo(...P(c2.x0, c2.y0)); octx.lineTo(...P(c2.x1, c2.y0)); octx.lineTo(...P(c2.x1, c2.y1)); octx.lineTo(...P(c2.x0, c2.y1)); octx.closePath();
-      octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill();
     }
     // Contour du tableau
     octx.lineWidth = 3; octx.strokeStyle = calibrating ? '#f1c40f' : '#2ecc71';
