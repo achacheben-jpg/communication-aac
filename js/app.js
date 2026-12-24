@@ -402,7 +402,7 @@ window.App = (function () {
     if (present) footLastSeen = t;
     if (S.autoIA && seq.length && !present && t - footLastSeen > 3500 && Date.now() - lastSelectionAt > 3500 && seq.map(c => c.label).join('|') !== lastIASig) startIA();
     const d = dwell.update(present, u, v, t);
-    hoverCell = d.cell; hoverPad = d.pad || 0;
+    hoverCell = d.cell;
     if (d.selected) {
       const lo = Learn.learnedOffset();
       lastTip = { u: d.u - lo.u, v: d.v - lo.v };
@@ -430,8 +430,7 @@ window.App = (function () {
     r.drawV = r.tipV + cl(vel.v * ahead);
   }
 
-  let hoverPad = 0;                    // de combien la case visée est agrandie (elle grossit tant que le pied reste dessus)
-  function resetHover() { dwell.reset(); hoverCell = null; hoverPad = 0; }
+  function resetHover() { dwell.reset(); hoverCell = null; }
 
   // ═════════ Sélection, phrase, voix ═════════
   function select(cell, manual) {
@@ -663,9 +662,15 @@ window.App = (function () {
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
     $('hud-hover-t').textContent = cell ? cell.label : (tracked ? '' : 'Tableau non repéré');
     $('hud-hover-bar').style.width = cell ? Math.round(progress * 100) + '%' : '0%';
-    // Le nom de la case grossit aussi à l'écran pendant que le pied reste dessus
-    const grow = cell && progress < 1 ? 1 + 0.5 * progress : 1;
-    $('hover').style.transform = $('hud-hover-t').style.transform = grow > 1 ? `scale(${grow.toFixed(2)})` : '';
+    // La lettre visée grossit à l'écran tant que le pied reste dessus (pleine taille = case validée)
+    const p = cell ? Math.min(1, progress) : 0;
+    $('hover').style.transform = cell ? `scale(${(1 + 1.5 * p).toFixed(2)})` : '';
+    const big = $('hud-big');
+    big.textContent = cell ? cell.label : '';
+    big.classList.toggle('done', !!cell && progress >= 1);
+    big.classList.toggle('long', !!cell && cell.label.length > 3);
+    big.style.transform = `translate(-50%, -50%) scale(${(0.4 + 0.6 * p).toFixed(2)})`;
+    big.style.opacity = cell ? (0.5 + 0.5 * p).toFixed(2) : '0';
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -697,14 +702,12 @@ window.App = (function () {
       octx.lineTo(...P(cell.x1, cell.y1)); octx.lineTo(...P(cell.x0, cell.y1)); octx.closePath();
       octx.stroke();
     }
-    // Case visée : elle grossit tant que le pied reste dessus
+    // Case visée (taille normale)
     if (hoverCell && !calibrating) {
-      const c2 = hoverCell, pu = (c2.x1 - c2.x0) * hoverPad, pv = (c2.y1 - c2.y0) * hoverPad;
-      const x0 = Math.max(0, c2.x0 - pu), x1 = Math.min(1, c2.x1 + pu), y0 = Math.max(0, c2.y0 - pv), y1 = Math.min(1, c2.y1 + pv);
+      const c2 = hoverCell;
       octx.beginPath();
-      octx.moveTo(...P(x0, y0)); octx.lineTo(...P(x1, y0)); octx.lineTo(...P(x1, y1)); octx.lineTo(...P(x0, y1)); octx.closePath();
+      octx.moveTo(...P(c2.x0, c2.y0)); octx.lineTo(...P(c2.x1, c2.y0)); octx.lineTo(...P(c2.x1, c2.y1)); octx.lineTo(...P(c2.x0, c2.y1)); octx.closePath();
       octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill();
-      octx.lineWidth = 3; octx.strokeStyle = '#2ecc71'; octx.stroke();
     }
     // Contour du tableau
     octx.lineWidth = 3; octx.strokeStyle = calibrating ? '#f1c40f' : '#2ecc71';

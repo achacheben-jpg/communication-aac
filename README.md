@@ -92,4 +92,4 @@ Relais : voir worker/LISEZMOI.md pour ne plus saisir la clé sur chaque appareil
 
 Délai de reconstitution : 1,5 seconde après la sortie du pied du tableau. Elle ne part jamais tant que le pied est sur le tableau.
 
-Case qui grossit : tant que le pied reste sur une case, elle s'agrandit (contour vert sur l'image) ; il peut donc bouger un peu sans la perdre. Une fois validée, elle reprend sa taille normale.
+Lettre qui grossit : tant que le pied reste sur une case, sa lettre s'affiche en grand au milieu de l'écran et grossit jusqu'à la validation (elle devient blanche). Pendant ce temps, la case tolère aussi davantage les petits mouvements du pied, sans repartir de zéro.
