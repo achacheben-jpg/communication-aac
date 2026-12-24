@@ -397,10 +397,12 @@ window.App = (function () {
       showHover(null, 0, r.tracked); drawOverlay(r); return;
     }
     watchFootExit(present, !!r.tracked, t);
-    // Filet de sécurité : si le pied n'a pas été vu sortir mais que plus rien n'est ajouté depuis 3,5 s, l'écriture est finie
-    if (S.autoIA && seq.length && Date.now() - lastSelectionAt > 3500 && seq.map(c => c.label).join('|') !== lastIASig) startIA();
+    // Filet de sécurité : si le pied n'a pas été vu sortir (tableau perdu de vue…) mais qu'on ne le voit plus
+    // depuis 3,5 s et que plus rien n'est ajouté, l'écriture est finie. Jamais tant que le pied est sur le tableau.
+    if (present) footLastSeen = t;
+    if (S.autoIA && seq.length && !present && t - footLastSeen > 3500 && Date.now() - lastSelectionAt > 3500 && seq.map(c => c.label).join('|') !== lastIASig) startIA();
     const d = dwell.update(present, u, v, t);
-    hoverCell = d.cell;
+    hoverCell = d.cell; hoverPad = d.pad || 0;
     if (d.selected) {
       const lo = Learn.learnedOffset();
       lastTip = { u: d.u - lo.u, v: d.v - lo.v };
@@ -428,7 +430,8 @@ window.App = (function () {
     r.drawV = r.tipV + cl(vel.v * ahead);
   }
 
-  function resetHover() { dwell.reset(); hoverCell = null; }
+  let hoverPad = 0;                    // de combien la case visée est agrandie (elle grossit tant que le pied reste dessus)
+  function resetHover() { dwell.reset(); hoverCell = null; hoverPad = 0; }
 
   // ═════════ Sélection, phrase, voix ═════════
   function select(cell, manual) {
@@ -537,7 +540,7 @@ window.App = (function () {
     iaTimer = setTimeout(startIA, 1200);
   }
   /** Appelée à chaque image : détecte « le pied vient de sortir du tableau ». */
-  let footSeen = false, footAbsentSince = 0;
+  let footSeen = false, footAbsentSince = 0, footLastSeen = 0;
   function watchFootExit(present, tracked, t) {
     if (present) { footSeen = true; footAbsentSince = 0; return; }
     if (!tracked) return;
@@ -660,6 +663,9 @@ window.App = (function () {
     else { el.textContent = cell.label; bar.style.width = Math.round(progress * 100) + '%'; }
     $('hud-hover-t').textContent = cell ? cell.label : (tracked ? '' : 'Tableau non repéré');
     $('hud-hover-bar').style.width = cell ? Math.round(progress * 100) + '%' : '0%';
+    // Le nom de la case grossit aussi à l'écran pendant que le pied reste dessus
+    const grow = cell && progress < 1 ? 1 + 0.5 * progress : 1;
+    $('hover').style.transform = $('hud-hover-t').style.transform = grow > 1 ? `scale(${grow.toFixed(2)})` : '';
     document.querySelectorAll('#mini .mc').forEach(m => m.classList.toggle('hov', !!cell && +m.dataset.id === cell.id));
   }
 
@@ -689,8 +695,16 @@ window.App = (function () {
       octx.beginPath();
       octx.moveTo(...P(cell.x0, cell.y0)); octx.lineTo(...P(cell.x1, cell.y0));
       octx.lineTo(...P(cell.x1, cell.y1)); octx.lineTo(...P(cell.x0, cell.y1)); octx.closePath();
-      if (hoverCell && cell.id === hoverCell.id && !calibrating) { octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill(); }
       octx.stroke();
+    }
+    // Case visée : elle grossit tant que le pied reste dessus
+    if (hoverCell && !calibrating) {
+      const c2 = hoverCell, pu = (c2.x1 - c2.x0) * hoverPad, pv = (c2.y1 - c2.y0) * hoverPad;
+      const x0 = Math.max(0, c2.x0 - pu), x1 = Math.min(1, c2.x1 + pu), y0 = Math.max(0, c2.y0 - pv), y1 = Math.min(1, c2.y1 + pv);
+      octx.beginPath();
+      octx.moveTo(...P(x0, y0)); octx.lineTo(...P(x1, y0)); octx.lineTo(...P(x1, y1)); octx.lineTo(...P(x0, y1)); octx.closePath();
+      octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill();
+      octx.lineWidth = 3; octx.strokeStyle = '#2ecc71'; octx.stroke();
     }
     // Contour du tableau
     octx.lineWidth = 3; octx.strokeStyle = calibrating ? '#f1c40f' : '#2ecc71';
