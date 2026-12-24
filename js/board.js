@@ -3,7 +3,8 @@
 // redressée (cadre rouge extérieur = repère 0..1).
 // u = 0..1 de gauche à droite, v = 0..1 de haut en bas.
 // ═══════════════════════════════════════════════════════════════
-window.Board = (function () {
+(function (root) {
+const Board = (function () {
 
   const PW = 1200, PH = 735;   // taille de la photo redressée utilisée pour mesurer
   const cells = [];
@@ -53,6 +54,13 @@ window.Board = (function () {
   row(635, 735, [0, 275, 500, 735, 975, 1200],
     [['pourquoi', 'pourquoi', W], ['quand', 'quand', W], ['où', 'où', W], ['comment', 'comment', W], ['combien', 'combien', W]]);
 
+  // Colonne des chiffres 0..9, à gauche du cadre (hors cadre : u négatif)
+  const D0 = 0.0375, DS = 0.0937;   // centre du « 0 » et écart entre deux chiffres (mesurés sur vidéo)
+  for (let k = 0; k < 10; k++) {
+    cells.push({ id: cells.length, label: String(k), value: String(k), kind: 'digit',
+      x0: -0.10, x1: -0.02, y0: D0 + DS * (k - 0.5), y1: D0 + DS * (k + 0.5) });
+  }
+
   /** Case contenant le point (u,v), sinon la case la plus proche si elle est à moins de `tol`. */
   function cellAt(u, v, tol) {
     tol = tol == null ? 0.03 : tol;
@@ -67,5 +75,8 @@ window.Board = (function () {
     return bestD <= tol ? best : null;
   }
 
-  return { cells, cellAt, aspect: PW / PH };
+  return { cells, cellAt, aspect: PW / PH, uMin: -0.10 };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = Board;
+root.Board = Board;
+})(typeof window !== 'undefined' ? window : globalThis);

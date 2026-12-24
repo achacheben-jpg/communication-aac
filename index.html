@@ -10,34 +10,72 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon.svg">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=34">
 </head>
 <body>
 
   <header>
     <span class="title">Lecture du tableau</span>
     <button id="btn-calib" class="btn small">📐 Calibrer</button>
-    <button id="btn-ref" class="btn small">📷 Référence</button>
+    <button id="btn-ref" class="btn small">🔎 Trouver</button>
+    <button id="btn-foot" class="btn small">🦶 Pied</button>
+    <button id="btn-cam" class="btn small icon" aria-label="Changer de caméra">🔄</button>
     <button id="btn-settings" class="btn small icon" aria-label="Réglages">⚙</button>
   </header>
 
   <!-- Caméra -->
   <div id="cambox">
+    <div id="camzoom">
     <video id="video" autoplay muted playsinline></video>
     <canvas id="overlay"></canvas>
+    <button id="btn-zoom" class="camtool" aria-label="Zoom sur le tableau">🔍</button>
+    <div id="footcmds" class="hidden">
+      <button id="btn-foot-ok" class="btn primary">✔ Valider</button>
+      <button id="btn-foot-cancel" class="btn">Annuler</button>
+    </div>
     <div id="handles" class="hidden">
       <div class="handle" data-i="0"><span>HG</span></div>
       <div class="handle" data-i="1"><span>HD</span></div>
       <div class="handle" data-i="2"><span>BD</span></div>
       <div class="handle" data-i="3"><span>BG</span></div>
     </div>
+    </div>
+    <div id="toast" class="hidden"></div>
   </div>
   <div id="calibbar" class="hidden">
-    <p>Glissez chaque point sur le coin du tableau : <b>HG</b> = haut-gauche (près du 0), <b>HD</b> = haut-droit, <b>BD</b> = bas-droit, <b>BG</b> = bas-gauche. Le pied doit être <b>hors</b> du tableau.</p>
+    <p>Seulement si le tableau n'est pas trouvé tout seul : glissez chaque point sur un coin du <b>cadre coloré</b> (sans la colonne des chiffres). <b>HG</b> = coin de la case « non », <b>HD</b> = coin de « oui », <b>BD</b> = coin de « combien », <b>BG</b> = coin de « pourquoi ».</p>
     <button id="btn-ok" class="btn primary">✔ Valider</button>
     <button id="btn-cancel" class="btn">Annuler</button>
   </div>
+  <div id="footbar" class="hidden">
+    <p>Le pied doit être posé sur le tableau. L'image reste en direct. Gardez le pied immobile et touchez <b>le bout du pied</b> sur l'image : le point rouge se place là où vous touchez. Retouchez pour corriger, puis « Valider ».</p>
+    <button id="fb-ok" class="btn primary" disabled>✔ Valider</button>
+    <button id="fb-cancel" class="btn">Annuler</button>
+  </div>
   <div id="status">Démarrage…</div>
+
+  <!-- Écran simple : tout s'affiche sur l'image de la caméra -->
+  <div id="fab">
+    <button id="fab-foot" class="fabbtn" aria-label="Montrer la pointe du pied">🦶</button>
+    <button id="fab-cam" class="fabbtn" aria-label="Changer de caméra">🔄</button>
+    <button id="fab-settings" class="fabbtn" aria-label="Réglages">⚙</button>
+  </div>
+  <div id="hud">
+    <div id="hud-top">
+      <div class="hud-label">CE QU'IL DIT</div>
+      <div id="hud-phrase"></div>
+      <div id="hud-last"></div>
+    </div>
+    <div id="hud-bottom">
+      <div id="hud-status"></div>
+      <div id="hud-row">
+        <span class="hud-label">IL MONTRE</span>
+        <div id="hud-seq"></div>
+        <span id="hud-hover-t"></span>
+      </div>
+      <div class="bar"><div id="hud-hover-bar"></div></div>
+    </div>
+  </div>
 
   <!-- Case en cours -->
   <div id="hoverwrap">
@@ -81,6 +119,7 @@
     <div class="label">Phrase</div>
     <div id="phrase" class="raw">…</div>
     <div id="alts"></div>
+    <div id="lastphrase" class="hint hidden"></div>
     <div class="row">
       <button id="btn-ia" class="btn primary">✨ Reconstituer</button>
       <button id="btn-read" class="btn primary">🔊 Lire</button>
@@ -88,49 +127,52 @@
     <div class="row">
       <button id="btn-fix" class="btn learn">✏️ Ce n'est pas ça : noter la bonne phrase</button>
     </div>
-    <p class="hint">Pour corriger une case mal détectée : touchez-la dans « Ce qu'il montre », puis touchez la bonne case du mini tableau. L'application apprend de chaque correction.</p>
+    <p class="hint">Pour corriger une case mal détectée : touchez-la dans « Ce qu'il montre » ; le tableau apparaît, touchez alors la bonne case. L'application apprend de chaque correction.</p>
   </section>
 
   <!-- Mini tableau -->
-  <section id="miniwrap">
-    <div class="label">Tableau (toucher une case = l'ajouter) <button id="btn-mini" class="btn tiny">afficher / masquer</button></div>
+  <section id="miniwrap" class="hidden">
+    <div class="label">Touchez la bonne case pour remplacer celle qui était fausse</div>
     <div id="mini"></div>
   </section>
 
   <!-- Réglages -->
   <div id="settings" class="hidden">
     <div class="panel">
-      <div class="panel-head"><b>Réglages</b><button id="btn-close" class="btn small">Fermer</button></div>
+      <div class="panel-head"><b>Réglages</b> <span class="hint">version 34</span><button id="btn-close" class="btn small">Fermer</button></div>
+
+      <h3>Affichage</h3>
+      <label class="chk"><input id="s-simple" type="checkbox"> Écran simple (caméra seule)</label>
+      <label class="chk"><input id="s-zoom" type="checkbox"> Zoom automatique sur le tableau</label>
+      <button id="s-calib2" class="btn">📐 Calibrer à la main</button>
+      <button id="s-foot2" class="btn">🦶 Montrer la pointe du pied</button>
 
       <h3>Détection</h3>
       <label>Temps de maintien : <span id="s-dwell-v"></span>
-        <input id="s-dwell" type="range" min="0.5" max="3" step="0.1"></label>
-      <label>Sensibilité (plus bas = plus sensible) : <span id="s-thr-v"></span>
-        <input id="s-thr" type="range" min="10" max="120" step="2"></label>
-      <label>Décalage de la pointe : <span id="s-off-v"></span>
-        <input id="s-off" type="range" min="-0.1" max="0.1" step="0.005"></label>
-      <label>Le pied arrive par le côté :
-        <select id="s-entry">
-          <option value="bottom">bas du tableau (ligne 9)</option>
-          <option value="top">haut du tableau (ligne 0)</option>
-          <option value="left">gauche</option>
-          <option value="right">droite</option>
-        </select></label>
-      <label class="chk"><input id="s-dark" type="checkbox"> Le pied porte une chaussette sombre</label>
-      <label>Niveau « sombre » (plus haut = accepte des chaussettes plus claires) : <span id="s-darklvl-v"></span>
-        <input id="s-darklvl" type="range" min="30" max="160" step="5"></label>
-      <label class="chk"><input id="s-adapt" type="checkbox"> Suivre les changements de lumière</label>
+        <input id="s-dwell" type="range" min="0.3" max="3" step="0.1"></label>
+      <label>Viser au-dessus de la pointe du pied (0 = la case sous la pointe) : <span id="s-aim-v"></span>
+        <input id="s-aim" type="range" min="0" max="0.15" step="0.01"></label>
+      <p id="s-foot" class="hint"></p>
+      <button id="s-foot-reset" class="btn">Oublier le pied montré (retour à la détection automatique)</button>
       <label class="chk"><input id="s-mask" type="checkbox"> Afficher la zone détectée (orange)</label>
       <label class="chk"><input id="s-non" type="checkbox"> « non » efface la dernière case</label>
 
       <h3>Voix et IA</h3>
       <label class="chk"><input id="s-announce" type="checkbox"> Dire chaque case à voix haute</label>
-      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer automatiquement la phrase</label>
-      <label>Clé API Anthropic (reste sur ce téléphone)
+      <label class="chk"><input id="s-auto" type="checkbox"> Reconstituer la phrase quand le pied est sorti du tableau depuis 1,5 seconde</label>
+      <label class="chk"><input id="s-read" type="checkbox"> Lire la phrase à voix haute dès qu'elle est reconstituée</label>
+      <label>Adresse du relais (à remplir une seule fois : sert ensuite à tous les appareils)
+        <input id="s-relay" type="url" placeholder="https://…workers.dev" autocomplete="off"></label>
+      <label>Clé API Anthropic (reste sur ce téléphone) — inutile si le relais est rempli
         <input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+      <button id="s-key-test" class="btn primary">💾 Enregistrer et tester la clé</button>
+      <p id="s-key-state" class="hint"></p>
+      <button id="s-key-share" class="btn">🔗 Envoyer la clé à un autre appareil (lien)</button>
+      <p class="hint">Saisissez la clé une seule fois ici, puis envoyez-vous ce lien et ouvrez-le sur la tablette, l'iPhone… La clé est rangée sur chaque appareil, jamais publiée sur le site.</p>
 
       <h3>Apprentissage</h3>
       <p id="s-learn" class="hint"></p>
+      <div id="s-history"></div>
       <button id="s-export" class="btn">📤 Partager / copier les apprentissages</button>
       <label>Importer un fichier d'apprentissages
         <input id="s-import" type="file" accept=".json,application/json,text/plain"></label>
@@ -145,18 +187,34 @@
       <label>Tester avec une vidéo du téléphone
         <input id="s-file" type="file" accept="video/*"></label>
       <button id="s-camera" class="btn">📷 Revenir à la caméra</button>
-      <button id="s-reset" class="btn danger">Effacer la calibration</button>
+      <button id="s-reset" class="btn">🔎 Rechercher à nouveau le tableau</button>
     </div>
   </div>
 
-  <script src="js/board.js?v=6"></script>
-  <script src="js/vision.js?v=6"></script>
-  <script src="js/learn.js?v=6"></script>
-  <script src="js/ia.js?v=6"></script>
-  <script src="js/conv.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/board.js?v=34"></script>
+  <script src="js/vision.js?v=34"></script>
+  <script src="js/dwell.js?v=34"></script>
+  <script src="js/learn.js?v=34"></script>
+  <script src="js/ia.js?v=34"></script>
+  <script src="js/app.js?v=34"></script>
   <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+    // Mise à jour automatique : dès qu'une nouvelle version est publiée, la page se recharge toute seule
+    // (jamais en plein usage : on attend qu'il n'y ait plus de phrase en cours).
+    if ('serviceWorker' in navigator) {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloading = false;
+      const reloadWhenIdle = () => {
+        if (reloading) return;
+        if (window.App && App.isBusy && App.isBusy()) { setTimeout(reloadWhenIdle, 4000); return; }
+        reloading = true; location.reload();
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) reloadWhenIdle(); });
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        const check = () => { try { reg.update(); } catch (e) { } };
+        setInterval(check, 5 * 60 * 1000);                                           // toutes les 5 minutes
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      }).catch(() => { });
+    }
   </script>
 </body>
 </html>
