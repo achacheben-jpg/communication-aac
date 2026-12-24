@@ -584,7 +584,7 @@ window.App = (function () {
   function readAloud() {
     unlockAudio();
     const txt = phrase || IA.naive(seq);
-    if (txt) { speak(txt); Conv.addMine(txt); }
+    if (txt) speak(txt);
   }
 
   let voiceFr = null;
@@ -683,23 +683,9 @@ window.App = (function () {
         octx.fillRect(x - 2, y - 2, 4, 4);
       }
     }
-    // Mode réponses : les 4 grandes zones
-    const quad = (x0, y0, x1, y1) => {
-      octx.beginPath();
-      octx.moveTo(...P(x0, y0)); octx.lineTo(...P(x1, y0)); octx.lineTo(...P(x1, y1)); octx.lineTo(...P(x0, y1)); octx.closePath();
-    };
-    if (convMode && !calibrating) {
-      octx.lineWidth = 3; octx.strokeStyle = 'rgba(255,255,255,0.8)';
-      for (let q = 0; q < 4; q++) {
-        const x0 = (q % 2) * 0.5, y0 = Math.floor(q / 2) * 0.5;
-        quad(x0, y0, x0 + 0.5, y0 + 0.5);
-        if (hoverCell && hoverCell.q === q) { octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill(); }
-        octx.stroke();
-      }
-    }
     // Grille des cases
     octx.lineWidth = 1; octx.strokeStyle = 'rgba(255,255,255,0.55)';
-    if (!convMode || calibrating) for (const cell of Board.cells) {
+    for (const cell of Board.cells) {
       octx.beginPath();
       octx.moveTo(...P(cell.x0, cell.y0)); octx.lineTo(...P(cell.x1, cell.y0));
       octx.lineTo(...P(cell.x1, cell.y1)); octx.lineTo(...P(cell.x0, cell.y1)); octx.closePath();
@@ -876,7 +862,6 @@ window.App = (function () {
     const gotKey = receiveKeyFromLink();
     buildMini();
     initHandles();
-    Conv.init({ speak, setStatus, unlockAudio, beep });
     bindSettings();
     $('btn-calib').onclick = startCalibration;
     $('btn-zoom').onclick = toggleZoom;

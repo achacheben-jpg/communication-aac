@@ -114,25 +114,7 @@ Donne 0 à 3 alternatives, courtes. Pas de texte autour du JSON.`;
     if (!res.ok) throw new Error(await errText(res));
     const data = await res.json();
     if (data.stop_reason === 'refusal') throw new Error("L'IA n'a pas pu répondre à cette demande.");
-    return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-  }
-
-  /** Reconstitution par l'IA. Renvoie { phrase, alternatives }. */
-  async function reconstruct(items) {
-    // Suite de cases déjà corrigée une fois → on connaît la réponse
-    const known = window.Learn ? Learn.knownPhrase(items) : null;
-    if (known) return { phrase: known, alternatives: [], fromMemory: true };
-    const fmt = list => list.map(it => it.kind === 'sound' ? it.value : `[${it.value}]`).join(' ');
-    const seq = fmt(items);
-    // Exemples appris (corrections faites à la main) : montrent à l'IA
-    // la façon d'écrire de la personne.
-    let system = SYSTEM;
-    const ex = (window.Learn ? Learn.examplesForIA(40) : []);
-    if (ex.length) {
-      system += '\n\nVoici des phrases réelles de cette personne, avec la suite de cases pointées et la phrase correcte (confirmée par un proche). Imite sa façon d\'écrire, ses raccourcis et ses habitudes :\n' +
-        ex.map(e => `- ${e.labels.join(' ')}  →  ${e.phrase}`).join('\n');
-    }
-    const text = await call(system, `Cases pointées (les mots entiers sont entre crochets) : ${seq}`, 400);
+    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
     const m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Réponse IA inattendue.');
     const obj = JSON.parse(m[0]);
