@@ -14,7 +14,6 @@ window.App = (function () {
     autoIA: true,        // reconstitution automatique
     autoRead: true,      // lire la phrase à voix haute dès qu'elle est reconstituée
     nonErases: true,     // "non" efface la dernière case
-    predict: true,       // zones cachées : les cases probables ensuite sont plus faciles à viser
     simple: true         // écran simple : la caméra seule, tout s'affiche dessus
   };
   let S = Object.assign({}, DEFAULTS);
@@ -502,13 +501,7 @@ window.App = (function () {
   function eraseLast() { seq.pop(); fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; renderSeq(); scheduleIA(); }
   function eraseAll() { seq.length = 0; fixIndex = -1; $('miniwrap').classList.add('hidden'); phrase = ''; $('alts').innerHTML = ''; renderSeq(); }
 
-  /** Zones cachées : d'après les cases déjà pointées, les cases probables ensuite deviennent plus faciles à viser. */
-  function updatePrediction() {
-    Board.setBoost(S.predict ? Predict.boosts(seq, Learn.examplesForIA(300)) : null);
-  }
-
   function renderSeq() {
-    updatePrediction();
     const el = $('seq');
     el.innerHTML = '';
     seq.forEach((c, i) => {
@@ -698,14 +691,8 @@ window.App = (function () {
       octx.beginPath();
       octx.moveTo(...P(cell.x0, cell.y0)); octx.lineTo(...P(cell.x1, cell.y0));
       octx.lineTo(...P(cell.x1, cell.y1)); octx.lineTo(...P(cell.x0, cell.y1)); octx.closePath();
+      if (hoverCell && cell.id === hoverCell.id && !calibrating) { octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill(); }
       octx.stroke();
-    }
-    // Case visée (taille normale)
-    if (hoverCell && !calibrating) {
-      const c2 = hoverCell;
-      octx.beginPath();
-      octx.moveTo(...P(c2.x0, c2.y0)); octx.lineTo(...P(c2.x1, c2.y0)); octx.lineTo(...P(c2.x1, c2.y1)); octx.lineTo(...P(c2.x0, c2.y1)); octx.closePath();
-      octx.fillStyle = 'rgba(46,204,113,0.45)'; octx.fill();
     }
     // Contour du tableau
     octx.lineWidth = 3; octx.strokeStyle = calibrating ? '#f1c40f' : '#2ecc71';
@@ -758,7 +745,7 @@ window.App = (function () {
     $('s-dwell').value = S.dwell; $('s-dwell-v').textContent = S.dwell + ' s';
     $('s-aim').value = S.aim; $('s-aim-v').textContent = Math.round(S.aim * 100) + ' %';
     $('s-mask').checked = S.showMask;
-    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases; $('s-predict').checked = S.predict;
+    $('s-announce').checked = S.announce; $('s-auto').checked = S.autoIA; $('s-read').checked = S.autoRead; $('s-non').checked = S.nonErases;
     $('s-simple').checked = S.simple; $('s-zoom').checked = zoomOn;
     $('s-key').value = IA.getKey(); $('s-relay').value = IA.getRelay();
     renderKeyState(); renderHistory();
@@ -811,7 +798,6 @@ window.App = (function () {
     $('s-auto').onchange = e => { S.autoIA = e.target.checked; saveSettings(); };
     $('s-read').onchange = e => { S.autoRead = e.target.checked; saveSettings(); };
     $('s-non').onchange = e => { S.nonErases = e.target.checked; saveSettings(); };
-    $('s-predict').onchange = e => { S.predict = e.target.checked; saveSettings(); updatePrediction(); };
     $('s-key').onchange = e => { IA.setKey(e.target.value.trim()); renderKeyState(); };
     $('s-key-share').onclick = shareKeyLink;
     $('s-relay').onchange = e => { IA.setRelay(e.target.value); renderKeyState(); };
